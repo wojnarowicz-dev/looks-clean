@@ -167,14 +167,25 @@ jobs:
 
       # The scan of this project's own source is a claim the README makes, so it
       # is checked here too. The README records that the scan currently reports
-      # findings, and test/readme.mjs re-derives that count. Exit 0 or 1 means
-      # the scan looked. Exit 2 would mean it could not.
+      # findings, and test/readme.mjs re-derives that count. Exit 0 or 1 is a
+      # result only when the run also wrote a snapshot and printed its summary:
+      # Node uses 1 for an uncaught exception as well, and a crash must not
+      # look like a completed scan. Exit 2 would mean it could not look.
       - name: self-check
         run: |
           set +e
-          node bin/looks-clean.mjs scan src
-          code=$?
+          node bin/looks-clean.mjs scan src --json .looks-clean/self.json 2>&1 | tee self-check.log
+          code=${PIPESTATUS[0]}
           set -e
+          if [ ! -f .looks-clean/self.json ]; then
+            echo "self-check wrote no snapshot (exit $code)"
+            exit 1
+          fi
+          if ! grep -q '^summary: ' self-check.log; then
+            echo "self-check printed no summary (exit $code)"
+            exit 1
+          fi
+          node --input-type=module -e "import fs from 'node:fs'; const snap = JSON.parse(fs.readFileSync('.looks-clean/self.json','utf8')); if (!snap.summary || typeof snap.summary.actionable !== 'number') process.exit(1);"
           if [ "$code" -eq 0 ] || [ "$code" -eq 1 ]; then
             exit 0
           fi
