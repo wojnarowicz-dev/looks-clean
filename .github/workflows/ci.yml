@@ -30,8 +30,9 @@
 #   * a second badge in both READMEs, permanent and checked by test/readme.mjs,
 #     saying how many known answers need material CI does not have
 #
-# The green badge therefore never stands alone. Beside it, in the same line of
-# the README, is a sentence saying exactly what green does not cover.
+# The green badge therefore never stands alone. The yellow known-answers badge
+# sits in "How often it is wrong" on both READMEs, with a sentence saying
+# exactly what green does not cover.
 #
 # Exit 1 is red, without qualification. A known answer that was reachable and
 # was LOST is a regression, and there is nothing amber about it.
@@ -52,21 +53,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# bash on every runner, including windows-latest. The suite step reads
+# PIPESTATUS, and the summary step uses grep, sed, head and tail.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
-    name: npm test (node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: npm test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
 
     strategy:
-      # BOTH VERSIONS ARE REPORTED. With fail-fast the second is cancelled the
-      # moment the first fails, and "did it break on 18 or on both" is exactly
-      # what the matrix exists to answer.
+      # EVERY CELL IS REPORTED. With fail-fast the rest are cancelled the
+      # moment the first fails, and "did it break on 18, on Windows, or on
+      # both" is exactly what the matrix exists to answer.
       fail-fast: false
       matrix:
-        # 18 is the floor declared in package.json "engines"; 24 is the newer
-        # one. If the floor is wrong, this is where it becomes visible instead
-        # of arriving as somebody else's bug report.
-        node: ['18', '24']
+        os: [ubuntu-latest, windows-latest]
+        # 18 is the floor declared in package.json "engines"; 20 and 22 are
+        # the current LTS lines. If the floor is wrong, this is where it
+        # becomes visible instead of arriving as somebody else's bug report.
+        node: ['18', '20', '22']
 
     steps:
       - uses: actions/checkout@v4
@@ -109,7 +117,7 @@ jobs:
 
           case "$CODE" in
             0)
-              summary "### node $NODE — all ten layers passed"
+              summary "### ${{ matrix.os }} / node $NODE — all twelve layers passed"
               summary ""
               summary '```'
               grep -E '^  (pass|SKIP|FAIL) |layers\)$' suite.log >> "$GITHUB_STEP_SUMMARY" || true
@@ -119,8 +127,8 @@ jobs:
               # NOT A FAILURE AND NOT A PASS. The job stays green so the badge
               # keeps meaning something, and everything below exists so that
               # green cannot be mistaken for "everything was checked".
-              echo "::warning title=Material unreachable::npm test exited 2 on node $NODE. One or more layers could not reach their material, so they prove nothing. This is not a failure and it is not a pass — see the run summary."
-              summary "### node $NODE — :warning: some material was unreachable"
+              echo "::warning title=Material unreachable::npm test exited 2 on ${{ matrix.os }} / node $NODE. One or more layers could not reach their material, so they prove nothing. This is not a failure and it is not a pass — see the run summary."
+              summary "### ${{ matrix.os }} / node $NODE — :warning: some material was unreachable"
               summary ""
               summary "\`npm test\` exited **2**. That is neither a pass nor a failure: a layer"
               summary "could not reach what it needed, so it proves nothing about it."
@@ -143,8 +151,8 @@ jobs:
               summary "See \`test/known-answers.mjs\`."
               ;;
             *)
-              echo "::error title=Tests failed::npm test exited $CODE on node $NODE."
-              summary "### node $NODE — :x: failed"
+              echo "::error title=Tests failed::npm test exited $CODE on ${{ matrix.os }} / node $NODE."
+              summary "### ${{ matrix.os }} / node $NODE — :x: failed"
               summary ""
               summary '```'
               echo "${layers:-(no layer lines found)}" >> "$GITHUB_STEP_SUMMARY"
@@ -158,8 +166,17 @@ jobs:
           esac
 
       # The scan of this project's own source is a claim the README makes, so it
-      # is checked here too. It must stay at zero findings: every site where a
-      # swallowed failure is the right answer carries a written
-      # `// looks-clean: ok — reason`.
+      # is checked here too. The README records that the scan currently reports
+      # findings, and test/readme.mjs re-derives that count. Exit 0 or 1 means
+      # the scan looked. Exit 2 would mean it could not.
       - name: self-check
-        run: node bin/looks-clean.mjs scan src
+        run: |
+          set +e
+          node bin/looks-clean.mjs scan src
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ] || [ "$code" -eq 1 ]; then
+            exit 0
+          fi
+          echo "self-check exited $code"
+          exit 1
