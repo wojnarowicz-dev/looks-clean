@@ -1,78 +1,29 @@
 # looks-clean
 
 [![tests](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml)
-[![known answers: 5 of 7 need private material](https://img.shields.io/badge/known%20answers-5%20of%207%20need%20private%20material-yellow)](test/known-answers.mjs)
 
-> The green badge covers the twelve test layers. It does **not** cover five of the
-> seven known answers: they need repositories that are not public, so CI reports
-> them as unreachable rather than as passing. The second badge says so, and
-> `test/readme.mjs` checks that its number is the number the suite reports.
+*[Polski](README.pl.md)* · [Changelog](CHANGELOG.md)
 
-*[Polski](README.pl.md)*
+**Finds the places where a failure looks exactly like an empty result.**
 
-**For the person who has to answer, at two in the morning, whether the screen is
-empty because there is nothing there or because something broke — and who has no
-way to tell from the code.**
+`looks-clean` reads a JavaScript, TypeScript, Java or Dart project and reports
+sites where the program says *I found nothing* instead of *I could not check*.
+It compares each site with its neighbours, not with a rulebook.
 
-`looks-clean` reads a JavaScript, TypeScript, Java or Dart project and finds the places
-where a failure is indistinguishable from an empty result: where the program
-says *I found nothing* instead of *I could not check*.
+A handler that is not empty still hides the failure:
 
-It does not have opinions. It has neighbours.
+```js
+// three neighbours in this file already answer with the outcome attached
+.catch(function () { return { known: false, value: [] }; });
 
-## What changed in 0.5.1
+// this one does not — ESLint `no-empty` is silent, because the block is not empty
+.catch(function () { return []; });
+```
 
-**Nothing about the tool. Three gates that could not go red now can.** If you
-run this in CI, nothing changes: the rules, the output and the exit codes are
-the same as 0.5.0.
+`looks-clean` flags the second handler: `[]` on failure is also what a healthy
+read returns when there is genuinely nothing there.
 
-* **The README gate was standing in the wrong place.** Every command on this
-  page is executed from the CLONE, where `test/fixtures/` exists. The reader
-  who installs from npm has no such directory, so an example pointing into
-  `test/` passed here for ever and failed for everyone else, and there was no
-  input at which that layer would have said otherwise. It now asks whether the
-  PATH an example names is one the package actually ships. A reader's own path
-  — `./src/main/java` — is not this package's path, and the difference is one
-  question: does it exist in this repository?
-* **The `npx` line on this page had never been run.** It is now, and the first
-  version of that check quietly dropped the `.` from `scan .`, ran the bare
-  command, got exit 2 and called it acceptable. The accepted set no longer
-  includes 2.
-* **A new layer reads every sentence about what this tool reads and compares
-  it with the code.** The help once carried a command header promising a
-  narrower set of languages than the line directly under it, and two gates
-  stood green over the contradiction because neither put them side by side.
-  `src/languages.mjs` is the fact; a sentence naming languages is a claim
-  about it, and a claim narrower than the fact is what is wrong.
-
-## What changed in 0.5.0
-
-**If you run this in CI, read this line: the exit codes moved.** `2` now means
-*nothing was actionable AND something could not be read* — an empty directory, a
-file that will not parse, a path it cannot open. It used to exit `0` there, so a
-build pointed at a path holding no source this tool can read was being told the
-code was fine. If your job treats any non-zero code as failure, nothing changes
-for you. If it distinguishes them, `2` is now reachable on a run that previously
-returned `0`. The full rule is under [Exit codes](#exit-codes).
-
-Everything else:
-
-* Every run now carries a `summary` field — `actionable`, `explained`,
-  `notApplicable`, `unreachable` — in the JSON and on screen, at every exit code.
-* `--fail-on-state` for anyone who wants `1` whenever anything is actionable,
-  rather than only when it is new.
-* The list shows one entry per place. A line breaking two rules was printed
-  twice, once near the top and once further down; it is now one entry naming
-  both.
-* Dart: a `return` inside a `catch` is finally on the failure path, so rule 4
-  works there at all. It had reported nothing on every Dart project ever
-  measured.
-* `looks-clean diff` answers with a sentence instead of a stack trace when a
-  snapshot carries a timestamp it cannot read.
-* A new test layer runs the tool **from the package** rather than from the
-  clone.
-
-## Run it without installing
+## Quick start
 
 ```
 npx looks-clean scan .
@@ -81,6 +32,44 @@ npx looks-clean scan .
 Node 18 or newer. Nothing to clone, nothing to configure, no config file:
 the tool reads the project you point it at and nothing else. Every command
 on this page works the same way with `npx looks-clean` in front of it.
+
+A real run over the example in this repository (`test/fixtures/project`,
+shipped with the clone) prints:
+
+```
+looks-clean — failure that is indistinguishable from an empty result
+root=test/fixtures/project
+read: 4 files, 50 functions, 15 error handlers, 19 external reads
+rules: swallowed, default-on-error, no-timeout, same-answer   layer: file   minpop: 3
+settings: exclusions=0 (config: test/fixtures/golden.config.json)
+findings: 7
+per rule: swallowed=2  default-on-error=3  no-timeout=1  same-answer=1
+layers where every peer does it the same way, so nothing was reported: 12   (--verbose lists them)
+
+## [1] default-on-error   api.js:44
+
+     sb.rpc answers [] on failure, and [] also means "no data"
+
+WHERE YOU DIFFER FROM YOUR OWN CODE
+     3 of 4 error handlers on supabase in this file api.js carry the outcome alongside the
+     value. This one does not:
+       api.js:13   sb.rpc — answers with the outcome attached
+       api.js:22   sb.rpc — answers with the outcome attached
+       api.js:31   sb.rpc — answers with the outcome attached
+
+WHY IT MATTERS
+     [] is exactly what a healthy read returns when there is genuinely nothing
+     there. The caller receives the same value either way, so "could not check"
+     arrives dressed as "checked, and there is none".
+
+FIX
+     Say which of the two it is, the way the neighbours above already do.
+     Not a defect? Write `// looks-clean: ok — reason` on that line, or above it.
+
+... and 5 more findings (--top raises the limit)
+
+summary: actionable=7  explained=12  notApplicable=0  unreachable=0
+```
 
 <!-- lc:claim name=rules value=4 -->
 <!-- lc:claim name=rulesNeedingPopulation value=3 -->
@@ -125,11 +114,14 @@ on this page works the same way with `npx looks-clean` in front of it.
 
 Naming this precisely is the only reason to believe anything else on this page.
 
-An empty `catch` is already reported by **eslint** (`no-empty`), by the **Dart
-analyzer** (`empty_catches`) and by the **C# analyzer** (`AL0115`). All three
-carry their judgement with them: the construct is bad wherever it appears, in
-any project, on any line. They need to read nothing but the file in front of
-them, and that is their strength.
+<!-- lc:scope-ok reason="names linters that already report an empty catch; promises no scan scope" -->
+
+An empty `catch` is already reported by **ESLint** (`no-empty`), by
+**typescript-eslint** (the same rule, on TypeScript), by the **Dart analyzer**
+(`empty_catches`) and by the **C# analyzer** (`AL0115`). All of them carry
+their judgement with them: the construct is bad wherever it appears, in any
+project, on any line. They need to read nothing but the file in front of them,
+and that is their strength.
 
 This tool cannot say any of that, and does not try. It has no view on whether an
 empty catch is bad. What it has is the rest of your repository, and the sentence
@@ -145,18 +137,62 @@ site is outside it.
 
 Concretely, on the same code:
 
-| | eslint `no-empty` et al. | looks-clean |
-|---|---|---|
-| `catch { }` | reports it | reports it, and says how many neighbours do not |
-| `catch { return []; }` | silent — the block is not empty | reports it if the neighbours answer `{ ok, value }` |
-| `catch { return []; }` where every neighbour does too | silent | **silent, and says so with a count** |
-| `await fetch(url)` with no deadline | silent | reports it if the reads beside it have one |
-| the same, where nothing in the layer has a deadline | silent | **silent, and says so with a count** |
+| | ESLint `no-empty` | typescript-eslint | looks-clean |
+|---|---|---|---|
+| `catch { }` | reports it | reports it | reports it, and says how many neighbours do not |
+| `catch { return []; }` | silent — the block is not empty | silent — the block is not empty | reports it if the neighbours answer `{ ok, value }` |
+| `catch { return []; }` where every neighbour does too | silent | silent | **silent, and says so with a count** |
+| `await fetch(url)` with no deadline | silent | silent | reports it if the reads beside it have one |
+| the same, where nothing in the layer has a deadline | silent | silent | **silent, and says so with a count** |
 
 The two rows in bold are the ones that make it usable. A tool that reported
 every bare `catch { return [] }` would be a linter with worse rules.
 
+## CI
+
+Copy this into `.github/workflows/looks-clean.yml`. Exit `1` fails the job;
+exit `2` means the scan could not look, and that is not a clean result.
+
+```yaml
+name: looks-clean
+on:
+  push:
+  pull_request:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx looks-clean scan .
+```
+
+| exit | meaning |
+|---|---|
+| `0` | ran, and nothing new is actionable |
+| `1` | NEW actionable findings — or, with `--fail-on-state`, any at all |
+| `2` | NOTHING was actionable AND something could not be read |
+
+The full rule, including why `2` is narrower than "any unread file", is under
+[Exit codes](#exit-codes).
+
+## Related MIT tools
+
+Same author, same licence: [odd-one-out](https://github.com/wojnarowicz-dev/odd-one-out),
+[said-vs-done](https://github.com/wojnarowicz-dev/said-vs-done),
+[supadrift](https://github.com/wojnarowicz-dev/supadrift).
+
 ## How often it is wrong
+
+[![known answers: 5 of 7 need private material](https://img.shields.io/badge/known%20answers-5%20of%207%20need%20private%20material-yellow)](test/known-answers.mjs)
+
+> The green tests badge covers the twelve test layers. It does **not** cover five of the
+> seven known answers: they need repositories that are not public, so CI reports
+> them as unreachable rather than as passing. This badge says so, and
+> `test/readme.mjs` checks that its number is the number the suite reports.
+
 
 Five measurements. Two on six JavaScript projects, none of them mine; one on
 Java before 0.2.0 shipped, one on Dart before 0.3.0, and one on two public

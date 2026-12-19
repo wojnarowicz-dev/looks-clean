@@ -1,0 +1,113 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows the
+notes that used to sit at the top of the README.
+
+## 0.5.1
+
+**Nothing about the tool. Three gates that could not go red now can.** If you
+run this in CI, nothing changes: the rules, the output and the exit codes are
+the same as 0.5.0.
+
+* **The README gate was standing in the wrong place.** Every command on this
+  page is executed from the CLONE, where `test/fixtures/` exists. The reader
+  who installs from npm has no such directory, so an example pointing into
+  `test/` passed here for ever and failed for everyone else, and there was no
+  input at which that layer would have said otherwise. It now asks whether the
+  PATH an example names is one the package actually ships. A reader's own path
+  — `./src/main/java` — is not this package's path, and the difference is one
+  question: does it exist in this repository?
+* **The `npx` line on this page had never been run.** It is now, and the first
+  version of that check quietly dropped the `.` from `scan .`, ran the bare
+  command, got exit 2 and called it acceptable. The accepted set no longer
+  includes 2.
+* **A new layer reads every sentence about what this tool reads and compares
+  it with the code.** The help once carried a command header promising a
+  narrower set of languages than the line directly under it, and two gates
+  stood green over the contradiction because neither put them side by side.
+  `src/languages.mjs` is the fact; a sentence naming languages is a claim
+  about it, and a claim narrower than the fact is what is wrong.
+
+### 0.5.1 (polski)
+
+**Nic w samym narzędziu. Trzy bramki, które nie mogły zaświecić na czerwono,
+teraz mogą.** Jeśli uruchamiasz to w CI, nic się nie zmienia: reguły, wyjście
+i kody wyjścia są te same co w 0.5.0.
+
+* **Bramka README stała w złym miejscu.** Każde polecenie z tej strony jest
+  wykonywane w KLONIE, gdzie `test/fixtures/` istnieje. Czytelnik, który
+  instaluje paczkę z npm, tego katalogu nie ma — więc przykład wskazujący do
+  `test/` przechodził tu zawsze i padał u wszystkich innych, i nie było
+  wejścia, przy którym ta warstwa powiedziałaby co innego. Teraz pyta, czy
+  ŚCIEŻKA z przykładu jedzie w paczce. Ścieżka czytelnika — `./src/main/java` —
+  to nie ścieżka tego pakietu, a odróżnia je jedno pytanie: czy istnieje
+  w tym repozytorium?
+* **Wiersz z `npx` na tej stronie nigdy nie był uruchamiany.** Teraz jest,
+  a pierwsza wersja tego sprawdzenia po cichu gubiła `.` z `scan .`,
+  uruchamiała samo polecenie, dostawała kod 2 i uznawała go za dopuszczalny.
+  Kod 2 nie jest już na liście dopuszczalnych.
+* **Nowa warstwa czyta każde zdanie o tym, co to narzędzie czyta, i zestawia
+  je z kodem.** Pomoc niosła kiedyś nagłówek polecenia obiecujący węższy zbiór
+  języków niż wiersz bezpośrednio pod nim, a dwie bramki stały zielone nad tą
+  sprzecznością, bo żadna nie zestawiała ich ze sobą. `src/languages.mjs` jest
+  faktem; zdanie wymieniające języki jest twierdzeniem o nim, a twierdzenie
+  węższe niż fakt jest tym, co jest błędne.
+
+## 0.5.0
+
+**If you run this in CI, read this line: the exit codes moved.** `2` now means
+*nothing was actionable AND something could not be read* — an empty directory, a
+file that will not parse, a path it cannot open. It used to exit `0` there, so a
+build pointed at a path holding no source this tool can read was being told the
+code was fine. If your job treats any non-zero code as failure, nothing changes
+for you. If it distinguishes them, `2` is now reachable on a run that previously
+returned `0`. The full rule is under [Exit codes](README.md#exit-codes).
+
+Everything else:
+
+* Every run now carries a `summary` field — `actionable`, `explained`,
+  `notApplicable`, `unreachable` — in the JSON and on screen, at every exit code.
+* `--fail-on-state` for anyone who wants `1` whenever anything is actionable,
+  rather than only when it is new.
+* The list shows one entry per place. A line breaking two rules was printed
+  twice, once near the top and once further down; it is now one entry naming
+  both.
+* Dart: a `return` inside a `catch` is finally on the failure path, so rule 4
+  works there at all. It had reported nothing on every Dart project ever
+  measured.
+* `looks-clean diff` answers with a sentence instead of a stack trace when a
+  snapshot carries a timestamp it cannot read.
+* A new test layer runs the tool **from the package** rather than from the
+  clone.
+
+### 0.5.0 (polski)
+
+**Jeśli uruchamiasz to w CI, przeczytaj ten wiersz: kody wyjścia się zmieniły.**
+`2` znaczy teraz *nic nie było do decyzji, a czegoś nie dało się odczytać* —
+pusty katalog, plik nie do sparsowania, ścieżka nie do otwarcia. Wcześniej
+wychodziło tam `0`, więc budowanie wycelowane w katalog bez kodu, który to
+narzędzie umie czytać, dostawało informację, że kod jest w porządku. Jeśli Twoje
+zadanie traktuje każdy niezerowy kod jako porażkę, nic się dla Ciebie nie
+zmienia. Jeśli je rozróżnia, `2` jest teraz osiągalne tam, gdzie wcześniej
+zwracało `0`. Pełna reguła w [Kodach wyjścia](README.pl.md#kody-wyjścia).
+
+Reszta:
+
+* Każdy przebieg niesie pole `summary` — `actionable`, `explained`,
+  `notApplicable`, `unreachable` — w JSON-ie i na ekranie, przy każdym kodzie.
+* `--fail-on-state` dla tych, którzy chcą `1` zawsze, gdy cokolwiek jest do
+  decyzji, a nie tylko gdy nowe.
+* Lista pokazuje jedną pozycję na miejsce. Wiersz łamiący dwie reguły był
+  wypisywany dwa razy, raz u góry i raz niżej; teraz to jedna pozycja nazywająca
+  obie.
+* Dart: `return` z `catch` jest wreszcie na ścieżce porażki, więc reguła 4 w
+  ogóle tam działa. Na każdym mierzonym projekcie dartowym zgłaszała zero.
+* `looks-clean diff` odpowiada zdaniem zamiast śladem stosu, gdy migawka ma
+  znacznik czasu, którego nie da się odczytać.
+* Nowa warstwa testowa uruchamia narzędzie **z paczki**, a nie z klonu.
+
+## Earlier releases
+
+0.4.0 added Dart measurement on two public Flutter projects. 0.3.0 added Dart.
+0.2.1 corrected Java rule 4. 0.2.0 added Java. 0.1.0 was the first public
+release. Those notes lived in git history rather than on the README.

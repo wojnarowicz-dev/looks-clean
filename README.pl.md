@@ -1,77 +1,29 @@
 # looks-clean
 
 [![tests](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml)
-[![znane odpowiedzi: 5 z 7 wymaga prywatnego materialu](https://img.shields.io/badge/znane%20odpowiedzi-5%20z%207%20wymaga%20prywatnego%20materialu-yellow)](test/known-answers.mjs)
 
-> Zielona odznaka obejmuje dwanaście warstw testowych. **Nie** obejmuje pięciu
-> z siedmiu znanych odpowiedzi: wymagają repozytoriów, które nie są publiczne,
-> więc CI zgłasza je jako nieosiągalne, a nie jako zaliczone. Druga odznaka o tym
-> mówi, a `test/readme.mjs` sprawdza, czy jej liczba to liczba, którą podaje zestaw.
+*[English](README.md)* · [Changelog](CHANGELOG.md)
 
-*[English](README.md)*
+**Szuka miejsc, w których awaria wygląda dokładnie jak pusty wynik.**
 
-**Dla kogoś, kto o drugiej w nocy musi odpowiedzieć, czy ekran jest pusty
-dlatego, że nic tam nie ma, czy dlatego, że coś padło — i nie ma jak tego
-poznać z kodu.**
+`looks-clean` czyta projekt w JavaScripcie, TypeScripcie, Javie albo Darcie i
+zgłasza miejsca, w których program mówi *nic nie znalazłem* zamiast *nie dałem
+rady sprawdzić*. Porównuje każde miejsce z jego sąsiadami, nie ze zbiorem reguł.
 
-`looks-clean` czyta projekt w JavaScripcie, TypeScripcie, Javie albo Darcie i szuka miejsc, w
-których awaria jest nieodróżnialna od pustego wyniku: tam, gdzie program mówi
-*nic nie znalazłem* zamiast *nie dałem rady sprawdzić*.
+Obsługa, która nie jest pusta, nadal potrafi ukryć awarię:
 
-Nie ma poglądów. Ma sąsiadów.
+```js
+// trzej sąsiedzi w tym pliku już odpowiadają z wynikiem obok wartości
+.catch(function () { return { known: false, value: [] }; });
 
-## Co się zmieniło w 0.5.1
+// ta jedna nie — ESLint `no-empty` milczy, bo blok nie jest pusty
+.catch(function () { return []; });
+```
 
-**Nic w samym narzędziu. Trzy bramki, które nie mogły zaświecić na czerwono,
-teraz mogą.** Jeśli uruchamiasz to w CI, nic się nie zmienia: reguły, wyjście
-i kody wyjścia są te same co w 0.5.0.
+`looks-clean` oznacza drugą obsługę: `[]` przy porażce to także to, co zdrowy
+odczyt zwraca, gdy naprawdę nic tam nie ma.
 
-* **Bramka README stała w złym miejscu.** Każde polecenie z tej strony jest
-  wykonywane w KLONIE, gdzie `test/fixtures/` istnieje. Czytelnik, który
-  instaluje paczkę z npm, tego katalogu nie ma — więc przykład wskazujący do
-  `test/` przechodził tu zawsze i padał u wszystkich innych, i nie było
-  wejścia, przy którym ta warstwa powiedziałaby co innego. Teraz pyta, czy
-  ŚCIEŻKA z przykładu jedzie w paczce. Ścieżka czytelnika — `./src/main/java` —
-  to nie ścieżka tego pakietu, a odróżnia je jedno pytanie: czy istnieje
-  w tym repozytorium?
-* **Wiersz z `npx` na tej stronie nigdy nie był uruchamiany.** Teraz jest,
-  a pierwsza wersja tego sprawdzenia po cichu gubiła `.` z `scan .`,
-  uruchamiała samo polecenie, dostawała kod 2 i uznawała go za dopuszczalny.
-  Kod 2 nie jest już na liście dopuszczalnych.
-* **Nowa warstwa czyta każde zdanie o tym, co to narzędzie czyta, i zestawia
-  je z kodem.** Pomoc niosła kiedyś nagłówek polecenia obiecujący węższy zbiór
-  języków niż wiersz bezpośrednio pod nim, a dwie bramki stały zielone nad tą
-  sprzecznością, bo żadna nie zestawiała ich ze sobą. `src/languages.mjs` jest
-  faktem; zdanie wymieniające języki jest twierdzeniem o nim, a twierdzenie
-  węższe niż fakt jest tym, co jest błędne.
-
-## Co się zmieniło w 0.5.0
-
-**Jeśli uruchamiasz to w CI, przeczytaj ten wiersz: kody wyjścia się zmieniły.**
-`2` znaczy teraz *nic nie było do decyzji, a czegoś nie dało się odczytać* —
-pusty katalog, plik nie do sparsowania, ścieżka nie do otwarcia. Wcześniej
-wychodziło tam `0`, więc budowanie wycelowane w katalog bez kodu, który to
-narzędzie umie czytać, dostawało informację, że kod jest w porządku. Jeśli Twoje
-zadanie traktuje każdy niezerowy kod jako porażkę, nic się dla Ciebie nie
-zmienia. Jeśli je rozróżnia, `2` jest teraz osiągalne tam, gdzie wcześniej
-zwracało `0`. Pełna reguła w [Kodach wyjścia](#kody-wyjścia).
-
-Reszta:
-
-* Każdy przebieg niesie pole `summary` — `actionable`, `explained`,
-  `notApplicable`, `unreachable` — w JSON-ie i na ekranie, przy każdym kodzie.
-* `--fail-on-state` dla tych, którzy chcą `1` zawsze, gdy cokolwiek jest do
-  decyzji, a nie tylko gdy nowe.
-* Lista pokazuje jedną pozycję na miejsce. Wiersz łamiący dwie reguły był
-  wypisywany dwa razy, raz u góry i raz niżej; teraz to jedna pozycja nazywająca
-  obie.
-* Dart: `return` z `catch` jest wreszcie na ścieżce porażki, więc reguła 4 w
-  ogóle tam działa. Na każdym mierzonym projekcie dartowym zgłaszała zero.
-* `looks-clean diff` odpowiada zdaniem zamiast śladem stosu, gdy migawka ma
-  znacznik czasu, którego nie da się odczytać.
-* Nowa warstwa testowa uruchamia narzędzie **z paczki**, a nie z klonu.
-
-## Uruchomienie bez instalowania
+## Szybki start
 
 ```
 npx looks-clean scan .
@@ -81,6 +33,44 @@ Node 18 albo nowszy. Nie trzeba klonować, nie trzeba niczego ustawiać, nie ma
 pliku konfiguracyjnego: narzędzie czyta ten projekt, który mu wskażesz, i nic
 poza nim. Każde polecenie z tej strony działa tak samo z `npx looks-clean`
 z przodu.
+
+Prawdziwy przebieg po przykładzie z tego repozytorium (`test/fixtures/project`,
+jedzie z klonem) wypisuje:
+
+```
+looks-clean — failure that is indistinguishable from an empty result
+root=test/fixtures/project
+read: 4 files, 50 functions, 15 error handlers, 19 external reads
+rules: swallowed, default-on-error, no-timeout, same-answer   layer: file   minpop: 3
+settings: exclusions=0 (config: test/fixtures/golden.config.json)
+findings: 7
+per rule: swallowed=2  default-on-error=3  no-timeout=1  same-answer=1
+layers where every peer does it the same way, so nothing was reported: 12   (--verbose lists them)
+
+## [1] default-on-error   api.js:44
+
+     sb.rpc answers [] on failure, and [] also means "no data"
+
+WHERE YOU DIFFER FROM YOUR OWN CODE
+     3 of 4 error handlers on supabase in this file api.js carry the outcome alongside the
+     value. This one does not:
+       api.js:13   sb.rpc — answers with the outcome attached
+       api.js:22   sb.rpc — answers with the outcome attached
+       api.js:31   sb.rpc — answers with the outcome attached
+
+WHY IT MATTERS
+     [] is exactly what a healthy read returns when there is genuinely nothing
+     there. The caller receives the same value either way, so "could not check"
+     arrives dressed as "checked, and there is none".
+
+FIX
+     Say which of the two it is, the way the neighbours above already do.
+     Not a defect? Write `// looks-clean: ok — reason` on that line, or above it.
+
+... and 5 more findings (--top raises the limit)
+
+summary: actionable=7  explained=12  notApplicable=0  unreachable=0
+```
 
 <!-- lc:claim name=rules value=4 -->
 <!-- lc:claim name=rulesNeedingPopulation value=3 -->
@@ -126,11 +116,13 @@ z przodu.
 Nazwanie tego wprost to jedyny powód, żeby uwierzyć w cokolwiek dalej na tej
 stronie.
 
-Pusty `catch` zgłaszają już **eslint** (`no-empty`), **analizator Darta**
-(`empty_catches`) i **analizator C#** (`AL0115`). Wszystkie trzy noszą swój
-wyrok ze sobą: konstrukcja jest zła wszędzie, w każdym projekcie, w każdej
-linii. Nie muszą czytać nic poza plikiem, który mają przed sobą, i to jest ich
-siła.
+<!-- lc:scope-ok reason="wymienia lintery, ktore juz zglaszaja pusty catch; nie obiecuje zakresu skanu" -->
+
+Pusty `catch` zgłaszają już **ESLint** (`no-empty`), **typescript-eslint**
+(ta sama reguła na TypeScripcie), **analizator Darta** (`empty_catches`) i
+**analizator C#** (`AL0115`). Wszystkie noszą swój wyrok ze sobą: konstrukcja
+jest zła wszędzie, w każdym projekcie, w każdej linii. Nie muszą czytać nic
+poza plikiem, który mają przed sobą, i to jest ich siła.
 
 To narzędzie nie umie powiedzieć nic z tych rzeczy i nie próbuje. Nie ma zdania
 na temat tego, czy pusty catch jest zły. Ma za to resztę twojego repozytorium,
@@ -145,19 +137,63 @@ jakiejś praktyki, tylko zauważa, że już ją masz i że to miejsce jest poza 
 
 Konkretnie, na tym samym kodzie:
 
-| | eslint `no-empty` i reszta | looks-clean |
-|---|---|---|
-| `catch { }` | zgłasza | zgłasza i mówi, ilu sąsiadów tak nie robi |
-| `catch { return []; }` | milczy — blok nie jest pusty | zgłasza, jeśli sąsiedzi odpowiadają `{ ok, value }` |
-| `catch { return []; }` tam, gdzie każdy sąsiad robi tak samo | milczy | **milczy i mówi o tym z liczbą** |
-| `await fetch(url)` bez limitu czasu | milczy | zgłasza, jeśli odczyty obok mają limit |
-| to samo tam, gdzie nikt w warstwie nie ma limitu | milczy | **milczy i mówi o tym z liczbą** |
+| | ESLint `no-empty` | typescript-eslint | looks-clean |
+|---|---|---|---|
+| `catch { }` | zgłasza | zgłasza | zgłasza i mówi, ilu sąsiadów tak nie robi |
+| `catch { return []; }` | milczy — blok nie jest pusty | milczy — blok nie jest pusty | zgłasza, jeśli sąsiedzi odpowiadają `{ ok, value }` |
+| `catch { return []; }` tam, gdzie każdy sąsiad robi tak samo | milczy | milczy | **milczy i mówi o tym z liczbą** |
+| `await fetch(url)` bez limitu czasu | milczy | milczy | zgłasza, jeśli odczyty obok mają limit |
+| to samo tam, gdzie nikt w warstwie nie ma limitu | milczy | milczy | **milczy i mówi o tym z liczbą** |
 
 Dwa pogrubione wiersze to te, które czynią z tego narzędzie użyteczne. Coś, co
 zgłaszałoby każdy goły `catch { return [] }`, byłoby linterem z gorszymi
 regułami.
 
+## CI
+
+Wklej to do `.github/workflows/looks-clean.yml`. Kod `1` wywala zadanie;
+kod `2` znaczy, że skan nie mógł zajrzeć, a to nie jest czysty wynik.
+
+```yaml
+name: looks-clean
+on:
+  push:
+  pull_request:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx looks-clean scan .
+```
+
+| kod | znaczenie |
+|---|---|
+| `0` | przebiegł i nic nowego nie jest do decyzji |
+| `1` | NOWE zgłoszenia do decyzji — albo, z `--fail-on-state`, jakiekolwiek |
+| `2` | NIC nie było do decyzji ORAZ czegoś nie dało się odczytać |
+
+Pełna reguła, w tym dlaczego `2` jest węższe niż „jakikolwiek nieodczytany
+plik", jest w [Kodach wyjścia](#kody-wyjścia).
+
+## Powiązane narzędzia MIT
+
+Ten sam autor, ta sama licencja: [odd-one-out](https://github.com/wojnarowicz-dev/odd-one-out),
+[said-vs-done](https://github.com/wojnarowicz-dev/said-vs-done),
+[supadrift](https://github.com/wojnarowicz-dev/supadrift).
+
 ## Jak często się myli
+
+[![znane odpowiedzi: 5 z 7 wymaga prywatnego materialu](https://img.shields.io/badge/znane%20odpowiedzi-5%20z%207%20wymaga%20prywatnego%20materialu-yellow)](test/known-answers.mjs)
+
+> Zielona odznaka testów obejmuje dwanaście warstw testowych. **Nie** obejmuje pięciu
+> z siedmiu znanych odpowiedzi: wymagają repozytoriów, które nie są publiczne,
+> więc CI zgłasza je jako nieosiągalne, a nie jako zaliczone. Ta odznaka o tym
+> mówi, a `test/readme.mjs` sprawdza, czy jej liczba to liczba, którą podaje zestaw.
+
 
 Pięć pomiarów. Dwa na sześciu projektach w JavaScripcie, żaden nie jest mój;
 jeden na Javie przed 0.2.0, jeden na Darcie przed 0.3.0. Żaden nie jest

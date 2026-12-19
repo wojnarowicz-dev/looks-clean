@@ -22,6 +22,7 @@
     "vendor",
     "README.md",
     "README.pl.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {
@@ -49,6 +50,9 @@
     "static-analysis",
     "error-handling",
     "silent-failure",
+    "swallowed-errors",
+    "empty-catch",
+    "linter",
     "anomaly-detection",
     "javascript",
     "typescript",
