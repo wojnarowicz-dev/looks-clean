@@ -1,0 +1,13 @@
+{
+  "name": "looks-clean",
+  "owner": {
+    "name": "wojnarowicz-dev"
+  },
+  "plugins": [
+    {
+      "name": "looks-clean",
+      "source": "./",
+      "description": "Finds places where a failure looks like an empty result, by comparing each site with its neighbours."
+    }
+  ]
+}
