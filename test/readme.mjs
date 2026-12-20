@@ -42,7 +42,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const CLI = path.join(ROOT, 'bin', 'looks-clean.mjs');
 const CONFIG = path.join(HERE, 'fixtures', 'golden.config.json');
-const PAGES = [['README.md', 'en'], ['README.pl.md', 'pl']];
+const READMES = [['README.md', 'en'], ['README.pl.md', 'pl']];
+const REFERENCES = [['docs/reference.md', 'en'], ['docs/reference.pl.md', 'pl']];
+const PAGES = [...READMES, ...REFERENCES];
+const LANG_DOCS = {
+  en: ['README.md', 'docs/reference.md'],
+  pl: ['README.pl.md', 'docs/reference.pl.md'],
+};
 
 let failed = 0;
 let unreachable = null;
@@ -347,11 +353,11 @@ for (const [file] of PAGES) {
 const FAMILY_SPELLINGS = {
   'dynamic-import': ['dynamic-import', 'dynamic import', 'dynamiczny import'],
 };
-for (const [file] of PAGES) {
-  const page = text[file];
+for (const [lang, files] of Object.entries(LANG_DOCS)) {
+  const page = files.map(f => text[f]).join('\n');
   const missing = FAMILY_NAMES.filter(nm =>
     !(FAMILY_SPELLINGS[nm] || [nm]).some(v => page.includes(v)));
-  check(file + ' names every family a read can have', missing.length === 0,
+  check(lang + ' docs name every family a read can have', missing.length === 0,
     missing.length ? 'missing: ' + missing.join(', ') : FAMILY_NAMES.length + ' families');
 }
 
@@ -447,31 +453,37 @@ const TRUTH = {
 const claimsOf = src => [...src.matchAll(/<!--\s*lc:claim\s+name=([\w.]+)\s+value=([^\s]+)\s*-->/g)]
   .map(m => ({ name: m[1], value: m[2] }));
 
-for (const [file] of PAGES) {
-  const claims = claimsOf(text[file]);
-  check(file + ' carries tagged claims', claims.length > 0, claims.length + ' found');
+const claimsByLang = {};
+for (const [lang, files] of Object.entries(LANG_DOCS)) {
+  const claims = files.flatMap(f => claimsOf(text[f]).map(c => ({ ...c, file: f })));
+  claimsByLang[lang] = claims;
+  check(lang + ' docs carry tagged claims', claims.length > 0, claims.length + ' found');
+  const seen = {};
   for (const c of claims) {
     if (!(c.name in TRUTH)) {
-      check(file + ' claim ' + c.name, false,
+      check(c.file + ' claim ' + c.name, false,
         'no such measurement — the page names something the tool does not report');
       continue;
     }
-    check(file + ' claim ' + c.name, String(TRUTH[c.name]) === c.value,
+    check(c.file + ' claim ' + c.name, String(TRUTH[c.name]) === c.value,
       'the page says ' + c.value + ', the tool says ' + TRUTH[c.name]);
+    if (c.name in seen && seen[c.name] !== c.value)
+      check(lang + ' claim ' + c.name + ' agrees across pages', false,
+        seen[c.name] + ' vs ' + c.value);
+    seen[c.name] = c.value;
   }
   // A measurement nobody claims is a gate protecting nothing.
-  const unclaimed = Object.keys(TRUTH).filter(k => !claims.some(c => c.name === k));
-  check(file + ' claims every measurement', unclaimed.length === 0,
+  const unclaimed = Object.keys(TRUTH).filter(k => !(k in seen));
+  check(lang + ' docs claim every measurement', unclaimed.length === 0,
     unclaimed.length ? 'unclaimed: ' + unclaimed.join(', ') : Object.keys(TRUTH).length + ' measurements');
 }
 
-// The two pages must agree with each other as well as with the tool. Checking
-// each against the truth already implies this — but saying it out loud means
-// the failure names translation drift rather than a wrong number.
+// The two languages must agree with each other as well as with the tool.
 {
-  const [a, b] = PAGES.map(([f]) => Object.fromEntries(claimsOf(text[f]).map(c => [c.name, c.value])));
+  const a = Object.fromEntries(claimsByLang.en.map(c => [c.name, c.value]));
+  const b = Object.fromEntries(claimsByLang.pl.map(c => [c.name, c.value]));
   const drifted = Object.keys(a).filter(k => a[k] !== b[k]);
-  check('the two pages claim the same numbers', drifted.length === 0,
+  check('the two languages claim the same numbers', drifted.length === 0,
     drifted.length ? drifted.map(k => k + ': ' + a[k] + ' vs ' + b[k]).join(', ') : '');
 }
 
@@ -670,7 +682,9 @@ for (const [file] of PAGES) {
       if (!slugs.includes(href.slice(1))) broken.push(href);
       continue;
     }
-    if (!fs.existsSync(path.join(ROOT, href.split('#')[0]))) broken.push(href);
+    const target = href.split('#')[0];
+    const resolved = path.normalize(path.join(path.dirname(path.join(ROOT, file)), target));
+    if (!resolved.startsWith(ROOT) || !fs.existsSync(resolved)) broken.push(href);
   }
   check(file + ' has no broken links', broken.length === 0,
     broken.length ? broken.join(', ') : links.length + ' links');
@@ -680,6 +694,12 @@ for (const [file] of PAGES) {
 // the page they landed on is a translation nobody reads.
 check('the two pages link to each other',
   text['README.md'].includes('(README.pl.md)') && text['README.pl.md'].includes('(README.md)'), '');
+check('the two reference pages link to each other',
+  text['docs/reference.md'].includes('(reference.pl.md)') &&
+  text['docs/reference.pl.md'].includes('(reference.md)'), '');
+check('each README links to its reference',
+  text['README.md'].includes('(docs/reference.md)') &&
+  text['README.pl.md'].includes('(docs/reference.pl.md)'), '');
 
 // ---------------------------------------------------------------- 5. the output example
 //
@@ -695,7 +715,8 @@ check('the two pages link to each other',
 // So the example is a run over `test/fixtures/project`, the block is tagged
 // with the language it was produced in, and it is regenerated here and diffed.
 // If a message changes, this fails and names the first line that moved.
-for (const [file, lang] of PAGES) {
+for (const [refFile, lang] of REFERENCES) {
+  const file = refFile;
   const m = text[file].match(/<!--\s*lc:example\s+lang=(\w+)\s*-->\n```\n([\s\S]*?)\n```/);
   if (!m) { check(file + ' carries a tagged output example', false, 'no lc:example block'); continue; }
   check(file + ' tags the example with its language', m[1] === lang, 'lang=' + m[1]);
@@ -731,6 +752,53 @@ for (const [file, lang] of PAGES) {
     absent.length ? 'not in the block: ' + absent.join(', ') : wanted.length + ' headings');
 }
 
+// ---------------------------------------------------------------- 5a. the landing demo
+//
+// The slim README is the page a stranger meets first. Its opener, its output
+// block and docs/demo.svg have to be the same run, or the picture is a memory
+// of a scan rather than the scan.
+{
+  const demo = spawnSync(process.execPath,
+    [CLI, 'scan', 'test/fixtures/project', '--config', 'test/fixtures/golden.config.json',
+      '--rule', 'default-on-error,swallowed', '--top', '2', '--lang', 'en'],
+    { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e9 });
+  const fresh = (demo.stdout || '').replace(/\s+$/, '');
+  check('the demo scan still reports the planted handlers',
+    demo.status === 0 || demo.status === 1, 'exit ' + demo.status);
+
+  const svgPath = path.join(ROOT, 'docs', 'demo.svg');
+  check('docs/demo.svg exists', fs.existsSync(svgPath), svgPath);
+  const svg = fs.existsSync(svgPath) ? fs.readFileSync(svgPath, 'utf8') : '';
+  check('docs/demo.svg is a dark terminal window',
+    svg.includes('#0d1117') && svg.includes('#161b22') && /font-family="[^"]*monospace/.test(svg),
+    svg ? 'palette and type checked' : 'missing');
+  check('docs/demo.svg shows the .catch [] finding',
+    svg.includes('api.js:44') && svg.includes('answers [] on failure'), '');
+  check('docs/demo.svg shows the swallowed finding',
+    svg.includes('api.js:42') && svg.includes('swallows the failure'), '');
+
+  for (const [file] of READMES) {
+    const page = text[file];
+    const lines = page.replace(/\n$/, '').split(/\r?\n/).length;
+    check(file + ' stays a short landing page', lines >= 150 && lines <= 200, lines + ' lines');
+    check(file + ' opens with the .catch(() => []) example',
+      page.includes('.catch(() => [])'), '');
+    check(file + ' embeds docs/demo.svg', page.includes('docs/demo.svg'), '');
+    const block = page.match(/```\n(looks-clean —[\s\S]*?)\n```/);
+    if (!block) {
+      check(file + ' carries the matching demo output', false, 'no looks-clean output block');
+      continue;
+    }
+    const shown = block[1].replace(/\s+$/, '');
+    check(file + ' demo output matches a fresh run', shown === fresh,
+      shown === fresh ? fresh.split('\n').length + ' lines identical'
+        : 'page and tool disagree');
+    const svgHasOutput = fresh.split('\n').filter(Boolean).every(line =>
+      svg.includes(line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')));
+    check(file + ' demo.svg carries the same output lines', svgHasOutput, '');
+  }
+}
+
 // ---------------------------------------------------------------- 5b. no private names
 //
 // The examples must be reproducible by a stranger, which also means they must
@@ -739,9 +807,18 @@ for (const [file, lang] of PAGES) {
 // else.
 {
   const PRIVATE = /VideoAnalyzerProWeb|vap-account|vap-site|opinions-vap|i18n-vap|dream[_-]analyzer/i;
-  for (const [file] of PAGES)
+  const ISOLATED = /@gmail\.com/i;
+  for (const [file] of PAGES) {
     check(file + ' names no private repository', !PRIVATE.test(text[file]),
       (text[file].match(PRIVATE) || [''])[0]);
+    check(file + ' names no personal mailbox', !ISOLATED.test(text[file]),
+      (text[file].match(ISOLATED) || [''])[0]);
+  }
+  const svg = fs.readFileSync(path.join(ROOT, 'docs', 'demo.svg'), 'utf8');
+  check('docs/demo.svg names no private repository', !PRIVATE.test(svg),
+    (svg.match(PRIVATE) || [''])[0]);
+  check('docs/demo.svg names no personal mailbox', !ISOLATED.test(svg),
+    (svg.match(ISOLATED) || [''])[0]);
 
   // THE RECORD IS READ BY THE SAME STRANGER. This guard watched the two pages
   // and not test/precision.json, and the first thing to slip past it was a
@@ -844,7 +921,8 @@ check('the record names the version that produced it',
     // And the control: a package that ships nothing at all also ships nothing
     // forbidden. What must be there has to be there.
     const REQUIRED = ['package.json', 'LICENSE', 'README.md', 'README.pl.md',
-      'bin/looks-clean.mjs', 'src/scan.mjs'];
+      'bin/looks-clean.mjs', 'src/scan.mjs', 'docs/demo.svg',
+      'docs/reference.md', 'docs/reference.pl.md'];
     const absent = REQUIRED.filter(f => !files.includes(f));
     check('the package ships what it must', absent.length === 0,
       absent.length ? 'missing: ' + absent.join(', ') : REQUIRED.length + ' required files');
@@ -883,11 +961,26 @@ check('the record names the version that produced it',
 
   if (m) {
     const unreachable = m[3], total = m[4];
-    for (const [file] of PAGES) {
+    for (const [file] of READMES) {
       const badges = [...text[file].matchAll(/\[!\[[^\]]*\]\(([^)]+)\)\]\(([^)]+)\)/g)];
-      check(file + ' carries two badges at the top', badges.length >= 2, badges.length + ' found');
+      check(file + ' carries CI, npm and MIT badges', badges.length >= 3, badges.length + ' found');
 
-      // The workflow badge must point at a workflow that is really there.
+      const wf = badges.find(b => /actions\/workflows\//.test(b[1]));
+      check(file + ' badge names a real workflow',
+        !!wf && wf[1].includes(path.basename(WORKFLOW)) && wf[1].includes('badge.svg'),
+        wf ? wf[1].split('/actions/')[1] : 'no workflow badge');
+
+      const npmBadge = badges.find(b => /img\.shields\.io\/npm\/v\/looks-clean/.test(b[1]));
+      check(file + ' carries the npm version badge', !!npmBadge,
+        npmBadge ? npmBadge[1] : 'no npm badge');
+
+      const mit = badges.find(b => /license-MIT|badge\/license-MIT/i.test(b[1]) || /MIT/.test(b[0]));
+      check(file + ' carries the MIT licence badge', !!mit,
+        mit ? mit[1] : 'no MIT badge');
+    }
+
+    for (const [file] of REFERENCES) {
+      const badges = [...text[file].matchAll(/\[!\[[^\]]*\]\(([^)]+)\)\]\(([^)]+)\)/g)];
       const wf = badges.find(b => /actions\/workflows\//.test(b[1]));
       check(file + ' badge names a real workflow',
         !!wf && wf[1].includes(path.basename(WORKFLOW)) && wf[1].includes('badge.svg'),
@@ -896,9 +989,9 @@ check('the record names the version that produced it',
       // The honest half: the numbers baked into the shields.io URL must be the
       // numbers the contract reports. Nothing else on this page is allowed to
       // be a remembered figure, and a badge is the most-read figure of all.
-      const yellow = badges.find(b => /img\.shields\.io/.test(b[1]));
+      const yellow = badges.find(b => /img\.shields\.io/.test(b[1]) && /yellow/.test(b[1]));
       if (!yellow) {
-        check(file + ' carries the known-answer badge', false, 'no shields.io badge');
+        check(file + ' carries the known-answer badge', false, 'no yellow shields.io badge');
       } else {
         const url = decodeURIComponent(yellow[1]);
         const ok = new RegExp('\\b' + unreachable + '\\b').test(url) &&
@@ -914,7 +1007,7 @@ check('the record names the version that produced it',
   }
 }
 
-console.log('\n  ' + (failed ? failed + ' failed' : 'both pages agree with the tool'));
+console.log('\n  ' + (failed ? failed + ' failed' : 'the pages agree with the tool'));
 if (failed) {
   console.log('\n  The code is the fact and the README is the claim. Fix the claim, or fix');
   console.log('  the code and re-record — but a page of numbers that drifts away from what');

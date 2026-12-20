@@ -3,6 +3,42 @@
 All notable changes to this project are recorded here. The format follows the
 notes that used to sit at the top of the README.
 
+## 0.6.0 — 2026-12-20
+
+**The landing page is shorter. The tool is the same.** If you run this in CI,
+the rules, the output and the exit codes are the same as 0.5.1.
+
+* **The README is a Ruff/Biome-style landing page.** `README.md` and
+  `README.pl.md` open with the `.catch(() => [])` example, one
+  `npx looks-clean scan .` command, the GitHub Action, and the MCP snippet.
+  The long reference — rules, layers, precision, exit codes, and the test
+  suite — moved to `docs/reference.md` and `docs/reference.pl.md`. Nothing
+  from the previous pages was dropped.
+* **A dark-terminal demo sits under Quick Start.** `docs/demo.svg` is a
+  self-contained window (`#0d1117` / `#161b22`) of a real scan that reports a
+  handler answering `[]` on failure and a swallowed error. The README image
+  points at the raw file on `main` so the same picture renders on npm.
+* **The Action example pins `@v0.6.0`.** The composite-action snippet no
+  longer tracks `@main`.
+
+### 0.6.0 (polski)
+
+**Strona startowa jest krótsza. Narzędzie jest to samo.** Jeśli uruchamiasz
+to w CI, reguły, wyjście i kody wyjścia są te same co w 0.5.1.
+
+* **README jest stroną startową w stylu Ruff/Biome.** `README.md` i
+  `README.pl.md` otwierają się przykładem `.catch(() => [])`, jednym
+  poleceniem `npx looks-clean scan .`, akcją GitHub i snippetem MCP. Długa
+  dokumentacja — reguły, warstwy, trafność, kody wyjścia i zestaw testów —
+  przeszła do `docs/reference.md` i `docs/reference.pl.md`. Nic z poprzednich
+  stron nie wypadło.
+* **Pod szybkim startem jest ciemny terminal.** `docs/demo.svg` to
+  samodzielne okno (`#0d1117` / `#161b22`) z prawdziwego skanu, który zgłasza
+  obsługę odpowiadającą `[]` przy awarii i połknięty błąd. Obraz w README
+  wskazuje surowy plik na `main`, żeby ten sam rysunek był widoczny na npm.
+* **Przykład akcji jest przypięty do `@v0.6.0`.** Snippet composite action
+  nie śledzi już `@main`.
+
 ## 0.5.1
 
 **Nothing about the tool. Three gates that could not go red now can.** If you
@@ -61,7 +97,7 @@ file that will not parse, a path it cannot open. It used to exit `0` there, so a
 build pointed at a path holding no source this tool can read was being told the
 code was fine. If your job treats any non-zero code as failure, nothing changes
 for you. If it distinguishes them, `2` is now reachable on a run that previously
-returned `0`. The full rule is under [Exit codes](README.md#exit-codes).
+returned `0`. The full rule is under [Exit codes](docs/reference.md#exit-codes).
 
 Everything else:
 
@@ -89,7 +125,7 @@ wychodziło tam `0`, więc budowanie wycelowane w katalog bez kodu, który to
 narzędzie umie czytać, dostawało informację, że kod jest w porządku. Jeśli Twoje
 zadanie traktuje każdy niezerowy kod jako porażkę, nic się dla Ciebie nie
 zmienia. Jeśli je rozróżnia, `2` jest teraz osiągalne tam, gdzie wcześniej
-zwracało `0`. Pełna reguła w [Kodach wyjścia](README.pl.md#kody-wyjścia).
+zwracało `0`. Pełna reguła w [Kodach wyjścia](docs/reference.pl.md#kody-wyjścia).
 
 Reszta:
 
