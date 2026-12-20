@@ -13,6 +13,10 @@ permissions:
   contents: read
   id-token: write
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -23,6 +27,17 @@ jobs:
         with:
           node-version: 22
           registry-url: 'https://registry.npmjs.org'
+
+      # setup-node@v4 writes `_authToken=${NODE_AUTH_TOKEN}` and, when no token
+      # is set, exports the placeholder XXXXX-XXXXX-XXXXX-XXXXX. npm then has a
+      # credential on file. Strip both so publish authenticates with OIDC only.
+      - name: drop setup-node placeholder auth
+        run: |
+          npmrc="${NPM_CONFIG_USERCONFIG:-}"
+          if [ -n "$npmrc" ] && [ -f "$npmrc" ]; then
+            sed -i '/_authToken/d' "$npmrc"
+          fi
+          echo "NODE_AUTH_TOKEN=" >> "$GITHUB_ENV"
 
       - name: ensure npm >= 11.5.1
         run: |
@@ -39,20 +54,35 @@ jobs:
           fi
 
       # `npm test` has three exit codes. 0 = every layer held. 1 = a layer
-      # failed. 2 = a layer could not reach its material (known-answers on a
-      # public runner). Exit 2 is not a pass and not a failure; CI already
-      # maps it that way. A release must not publish over a real failure,
-      # and must not refuse to publish because private checkouts are absent.
+      # failed. 2 = a layer could not reach its material. On a public runner
+      # known-answers always skips: its checkouts are private. That skip is
+      # allowed. Any other skip — packaged could not install the tarball,
+      # readme could not inspect the pack, resilience could not stage a
+      # denial — means the release was not verified, and publishing stops.
       - name: npm test
         run: |
           set +e
-          npm test
-          code=$?
+          npm test 2>&1 | tee suite.log
+          code=${PIPESTATUS[0]}
           set -e
-          if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then
+          if [ "$code" -eq 0 ]; then
             exit 0
           fi
-          exit "$code"
+          if [ "$code" -ne 2 ]; then
+            exit "$code"
+          fi
+          skipped=$(grep -E '^  SKIP  ' suite.log | awk '{print $2}' | sort -u || true)
+          extra=$(printf '%s\n' "$skipped" | grep -v '^known-answers$' | grep -v '^$' || true)
+          if [ -n "$extra" ]; then
+            echo "npm test skipped layers that a release must verify:"
+            printf '%s\n' "$skipped"
+            exit 1
+          fi
+          if ! printf '%s\n' "$skipped" | grep -qx 'known-answers'; then
+            echo "npm test exited 2 without a known-answers skip"
+            exit 1
+          fi
+          echo "known-answers skipped (private material); other layers held"
 
       - name: verify release tag matches package.json
         env:
@@ -67,4 +97,6 @@ jobs:
           echo "tag ${tag} matches package.json version ${version}"
 
       - name: publish
-        run: npm publish --provenance --access public
+        run: |
+          unset NODE_AUTH_TOKEN
+          npm publish --provenance --access public
