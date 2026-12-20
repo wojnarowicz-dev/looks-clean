@@ -57,7 +57,7 @@ export function hasFlag(argv, name) {
  * MUST be added here.
  */
 export const VALUE_FLAGS = new Set([
-  'json', 'lang', 'config', 'rule', 'top', 'layer', 'minpop', 'age', 'ext',
+  'json', 'lang', 'config', 'rule', 'top', 'layer', 'minpop', 'age', 'ext', 'format', 'sarif',
 ]);
 
 /** The first positional argument: the first token that is neither a flag nor a flag's value. */

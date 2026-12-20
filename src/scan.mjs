@@ -10,7 +10,9 @@
 // The rules are run in a fixed order and their findings are sorted before the
 // snapshot is built, so two runs over the same tree produce byte-identical
 // output. That is what makes the golden tests worth anything.
+import fs from 'node:fs';
 import path from 'node:path';
+import { buildSarif } from './sarif.mjs';
 import { t } from './lang.mjs';
 import { makeFlag, hasFlag, valueOf } from './args.mjs';
 import { reportNonUtf8, reportUnreadable, unreadableFiles } from './input.mjs';
@@ -31,6 +33,12 @@ const TOP = Math.max(1, +flag('top', 15) || 15);
 const MINPOP = Math.max(2, +flag('minpop', 3) || 3);
 const VERBOSE = hasFlag(argv, 'verbose');
 const FAIL_ON_STATE = hasFlag(argv, 'fail-on-state');
+const FORMAT = String(valueOf(argv, 'format', 'text')).toLowerCase();
+const SARIF_FILE = valueOf(argv, 'sarif');
+if (FORMAT !== 'text' && FORMAT !== 'json' && FORMAT !== 'sarif') {
+  console.error('Unknown --format value: ' + FORMAT + ' (supported: text, json, sarif)');
+  process.exit(2);
+}
 
 const LAYER = String(flag('layer', 'file'));
 if (LAYER !== 'file' && LAYER !== 'dir' && LAYER !== 'root') {
@@ -157,6 +165,38 @@ const w = prepare(argv, {
   },
   findings,
 });
+
+// ------------------------------------------------------------------ sarif / structured formats
+const sarifDoc = (FORMAT === 'sarif' || SARIF_FILE)
+  ? buildSarif(w.snap.findings, { root: ROOT, baseDir: process.cwd() })
+  : null;
+if (SARIF_FILE && sarifDoc) {
+  try {
+    fs.mkdirSync(path.dirname(path.resolve(SARIF_FILE)), { recursive: true });
+    fs.writeFileSync(path.resolve(SARIF_FILE), JSON.stringify(sarifDoc, null, 2) + '\n', 'utf8');
+  } catch (err) {
+    console.error('looks-clean: failed to write SARIF file "' + SARIF_FILE + '": ' + (err && err.message ? err.message : String(err)));
+    process.exit(2);
+  }
+}
+if (FORMAT === 'sarif' && sarifDoc) {
+  resultExit(exitCodeFor(w.snap.summary, {
+    newActionable: w.newCount,
+    failOnState: FAIL_ON_STATE,
+  }));
+  const exitCode = process.exitCode ?? 0;
+  process.stdout.write(JSON.stringify(sarifDoc, null, 2) + '\n', () => process.exit(exitCode));
+  await new Promise(() => {});
+}
+if (FORMAT === 'json') {
+  resultExit(exitCodeFor(w.snap.summary, {
+    newActionable: w.newCount,
+    failOnState: FAIL_ON_STATE,
+  }));
+  const exitCode = process.exitCode ?? 0;
+  process.stdout.write(JSON.stringify(w.snap, null, 2) + '\n', () => process.exit(exitCode));
+  await new Promise(() => {});
+}
 
 // ------------------------------------------------------------------ report
 console.log(t('scanTitle'));

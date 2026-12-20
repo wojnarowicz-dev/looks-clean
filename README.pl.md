@@ -74,7 +74,7 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 
 <!-- lc:claim name=rules value=4 -->
 <!-- lc:claim name=rulesNeedingPopulation value=3 -->
-<!-- lc:claim name=layers value=12 -->
+<!-- lc:claim name=layers value=14 -->
 <!-- lc:claim name=knownAnswers value=7 -->
 <!-- lc:claim name=knownAnswersInScope value=6 -->
 <!-- lc:claim name=families value=9 -->
@@ -754,13 +754,15 @@ sukcesem.
 | 8 | `npm run evidence` | że każdy zacytowany sąsiad istnieje i robi to, co zgłoszenie mówi |
 | 9 | `npm run resilience` | pada głośno, nigdy po cichu |
 | 10 | `npm run readme` | że ta strona zgadza się z narzędziem i co wysłałby `npm pack` |
-| 11 | `npm run known-answers` | sześć prześledzonych ręcznie usterek, jako kontrakt |
-| 12 | `npm run packaged` | że PACZKA jest tym samym programem co klon |
+| 11 | `npm run sarif` | wyjście SARIF 2.1.0 i CLI |
+| 12 | `npm run mcp` | serwer MCP stdio JSON-RPC 2.0 |
+| 13 | `npm run known-answers` | sześć prześledzonych ręcznie usterek, jako kontrakt |
+| 14 | `npm run packaged` | że PACZKA jest tym samym programem co klon |
 
 Każda warstwa ma sprawdzenie negatywne: została celowo zepsuta, pokazano, że
 pada, i cofnięto. Test, którego nie da się zmusić do porażki, nie jest testem.
 
-Warstwa 12 jest tą, której brakowało przez cztery wydania. Pozostałych jedenaście uruchamia
+Warstwa 14 jest tą, której brakowało przez cztery wydania. Pozostałych trzynaście uruchamia
 klon, a klon zawsze ma każdy plik, po który sięga kod — więc `files` w
 `package.json` mogło zgubić coś, czego kod potrzebuje w czasie działania, i
 żadna warstwa by tego nie zauważyła. Ta pakuje repozytorium, instaluje tarball
