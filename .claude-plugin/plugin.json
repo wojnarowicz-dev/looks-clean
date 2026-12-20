@@ -1,0 +1,10 @@
+{
+  "name": "looks-clean",
+  "version": "0.6.0",
+  "description": "Finds places where a failure looks like an empty result, by comparing each site with its neighbours.",
+  "author": {
+    "name": "wojnarowicz-dev"
+  },
+  "license": "MIT",
+  "skills": "./skills/looks-clean"
+}

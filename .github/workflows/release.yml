@@ -1,0 +1,70 @@
+# Publish looks-clean to npm with Trusted Publishing (OIDC).
+# No npm token is stored: GitHub mints a short-lived id-token, and npm
+# exchanges it. Requires a trusted publisher on the package for this
+# workflow file, npm >= 11.5.1, and Node 22.
+
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: ensure npm >= 11.5.1
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node -e "const v=process.argv[1].split('.').map(Number); if (v[0]<11 || (v[0]===11 && (v[1]<5 || (v[1]===5 && v[2]<1)))) { console.error('npm >= 11.5.1 is required for OIDC trusted publishing, got '+process.argv[1]); process.exit(1); }" "$(npm --version)"
+
+      - name: install
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts
+          else
+            npm install --ignore-scripts
+          fi
+
+      # `npm test` has three exit codes. 0 = every layer held. 1 = a layer
+      # failed. 2 = a layer could not reach its material (known-answers on a
+      # public runner). Exit 2 is not a pass and not a failure; CI already
+      # maps it that way. A release must not publish over a real failure,
+      # and must not refuse to publish because private checkouts are absent.
+      - name: npm test
+        run: |
+          set +e
+          npm test
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then
+            exit 0
+          fi
+          exit "$code"
+
+      - name: verify release tag matches package.json
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="${REF_NAME#v}"
+          version="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$version" ]; then
+            echo "release tag ${REF_NAME} (normalized: ${tag}) does not match package.json version ${version}"
+            exit 1
+          fi
+          echo "tag ${tag} matches package.json version ${version}"
+
+      - name: publish
+        run: npm publish --provenance --access public
