@@ -71,17 +71,32 @@ runs:
         cat "$OUT_FILE"
 
         FINDINGS_COUNT=0
-        if [ -f "$INPUT_SARIF_FILE" ]; then
+        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
           FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$INPUT_SARIF_FILE" 2>/dev/null || echo 0)
+        elif [ "$INPUT_FORMAT" = "sarif" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$OUT_FILE" 2>/dev/null || echo 0)
+        elif [ "$INPUT_FORMAT" = "json" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
         fi
 
         echo "findings_count=$FINDINGS_COUNT" >> "$GITHUB_OUTPUT"
         echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
 
+        # 0 = clean, 1 = findings, 2 = could not look. Anything else is a crash
+        # or a missing runtime and must not be rewritten as success.
+        if [ "$EXIT_CODE" -eq 0 ]; then
+          exit 0
+        fi
+        if [ "$EXIT_CODE" -eq 1 ]; then
+          if [ -n "$INPUT_SARIF_FILE" ] && [ ! -f "$INPUT_SARIF_FILE" ]; then
+            exit 1
+          fi
+          if [ "$INPUT_FAIL_ON_FINDINGS" = "true" ]; then
+            exit 1
+          fi
+          exit 0
+        fi
         if [ "$EXIT_CODE" -eq 2 ]; then
           exit 2
         fi
-        if [ "$INPUT_FAIL_ON_FINDINGS" = "true" ] && [ "$EXIT_CODE" -ne 0 ]; then
-          exit "$EXIT_CODE"
-        fi
-        exit 0
+        exit "$EXIT_CODE"

@@ -26,6 +26,7 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   assert.ok(doc.runs[0].tool.driver.informationUri.startsWith('https://'));
   assert.deepEqual(doc.runs[0].tool.driver.rules, []);
   assert.deepEqual(doc.runs[0].results, []);
+  assert.equal(doc.runs[0].invocations[0].executionSuccessful, true);
   console.log('  PASS  empty findings produce valid SARIF 2.1.0');
 }
 
@@ -44,6 +45,13 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   assert.equal(doc.runs[0].results[0].level, 'warning');
   assert.equal(doc.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, 'src/a.js');
   assert.equal(doc.runs[0].results[0].locations[0].physicalLocation.region.startLine, 12);
+  const moved = buildSarif([
+    { rule: 'swallowed', file: 'src/a.js', line: 99, label: 'empty catch', anchor: 'fnA' },
+  ], { version: '0.5.1', root: ROOT, baseDir: ROOT });
+  assert.equal(
+    doc.runs[0].results[0].partialFingerprints.looksCleanKey,
+    moved.runs[0].results[0].partialFingerprints.looksCleanKey,
+    'fingerprint must not change when only the line number moves');
   console.log('  PASS  unit builder maps rules, severities, and locations');
 }
 
@@ -95,6 +103,38 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     timeout: 30000,
   });
   assert.equal(eisdir.status, 2, 'Expected exit code 2 when --sarif points to a directory; got ' + eisdir.status);
-  assert.match(eisdir.stderr, /failed to write SARIF/i);
+  assert.match(eisdir.stderr, /SARIF/i);
   console.log('  PASS  --sarif directory target exits 2 cleanly');
+}
+
+{
+  const missing = spawnSync(process.execPath, [CLI, 'scan', path.join(ROOT, 'src'), '--sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(missing.status, 2, 'Expected exit 2 when --sarif has no path; got ' + missing.status);
+  assert.match(missing.stderr, /--sarif/);
+  console.log('  PASS  --sarif without a path exits 2');
+}
+
+{
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-sarif-empty-'));
+  const sarifPath = path.join(tmpDir, 'out.sarif');
+  const r = spawnSync(process.execPath, [CLI, 'scan', tmpDir, '--lang', 'en', '--format', 'sarif', '--sarif', sarifPath], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(r.status, 2, 'empty directory must exit 2, got ' + r.status + ' ' + r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.version, '2.1.0');
+  assert.equal(doc.runs[0].results.length, 0);
+  assert.equal(doc.runs[0].invocations[0].executionSuccessful, false);
+  assert.equal(doc.runs[0].invocations[0].exitCode, 2);
+  assert.ok(fs.existsSync(sarifPath), 'empty scan must still write the SARIF file');
+  const written = JSON.parse(fs.readFileSync(sarifPath, 'utf8'));
+  assert.equal(written.runs[0].invocations[0].executionSuccessful, false);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  empty scan emits unsuccessful SARIF, not a clean text report');
 }

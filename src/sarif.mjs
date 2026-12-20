@@ -55,9 +55,14 @@ function ruleMeta(ruleName) {
   };
 }
 
-function fingerprintOf(ruleId, file, line, anchor) {
+function fingerprintOf(finding, ruleId, file) {
+  // THE LINE NUMBER IS NOT PART OF THE IDENTITY. Snapshot ids already follow
+  // that rule: an unrelated edit above a finding moves the line and must not
+  // close the old Code Scanning alert and open a new one. Prefer the snapshot
+  // id when the scan produced one; otherwise hash the same semantic keys.
+  if (finding && finding.id) return String(finding.id);
   return crypto.createHash('sha256')
-    .update([ruleId, file, String(line || 1), anchor || ''].join('\x1f'))
+    .update([ruleId, file, (finding && finding.anchor) || ''].join('\x1f'))
     .digest('hex')
     .slice(0, 16);
 }
@@ -74,12 +79,14 @@ function toRelativeUri(filePath, rootDir, baseDir) {
  * Build a valid SARIF 2.1.0 document from looks-clean findings.
  *
  * @param {Array<object>} findings
- * @param {{ version?: string, root?: string, baseDir?: string }} [opts]
+ * @param {{ version?: string, root?: string, baseDir?: string, executionSuccessful?: boolean, exitCode?: number, notification?: string }} [opts]
  */
 export function buildSarif(findings = [], opts = {}) {
   const version = opts.version || PKG.version;
   const rootDir = opts.root ? path.resolve(opts.root) : process.cwd();
   const baseDir = opts.baseDir ? path.resolve(opts.baseDir) : process.cwd();
+  const executionSuccessful = opts.executionSuccessful !== false;
+  const exitCode = typeof opts.exitCode === 'number' ? opts.exitCode : (executionSuccessful ? 0 : 2);
 
   const usedRules = [];
   const ruleIndexById = new Map();
@@ -99,7 +106,7 @@ export function buildSarif(findings = [], opts = {}) {
       level: meta.level,
       message: { text: msg },
       partialFingerprints: {
-        looksCleanKey: fingerprintOf(meta.id, uri, line, f.anchor),
+        looksCleanKey: fingerprintOf(f, meta.id, uri),
       },
       locations: [{
         physicalLocation: {
@@ -129,6 +136,16 @@ export function buildSarif(findings = [], opts = {}) {
         },
       },
       results,
+      invocations: [{
+        executionSuccessful,
+        exitCode,
+        ...(opts.notification ? {
+          toolExecutionNotifications: [{
+            level: executionSuccessful ? 'warning' : 'error',
+            message: { text: String(opts.notification) },
+          }],
+        } : {}),
+      }],
     }],
   };
 }

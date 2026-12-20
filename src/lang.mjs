@@ -87,6 +87,18 @@ const S = {
   'noReason': { en: '(no reason given)', pl: '(bez powodu)' },
   'unknownCommand': { en: 'Unknown command: {0}', pl: 'Nieznane polecenie: {0}' },
   'unknownRule': { en: 'Unknown rule: {0}. Known rules: {1}', pl: 'Nieznana regula: {0}. Znane reguly: {1}' },
+  'unknownFormat': {
+    en: 'Unknown --format value: {0} (supported: text, json, sarif)',
+    pl: 'Nieznana wartosc --format: {0} (obslugiwane: text, json, sarif)' },
+  'sarifNeedsPath': {
+    en: '!! --sarif needs the path of a file to write.',
+    pl: '!! --sarif wymaga sciezki pliku do zapisania.' },
+  'sarifWriteFailed': {
+    en: '!! Could not write the SARIF report to {0}: {1}',
+    pl: '!! Nie udalo sie zapisac raportu SARIF do {0}: {1}' },
+  'sarifWriteHintDir': {
+    en: '   --sarif takes the path of a FILE to write, and that is a directory.',
+    pl: '   --sarif przyjmuje sciezke PLIKU do zapisania, a to jest katalog.' },
   'unknownLayer': { en: 'Unknown layer: {0}. Allowed: file, dir, root.', pl: 'Nieznana warstwa: {0}. Dozwolone: file, dir, root.' },
   'diffNeedsTwo': { en: 'diff needs two files: <previous.json> <current.json>', pl: 'diff wymaga dwoch plikow: <poprzedni.json> <biezacy.json>' },
   'rankNeedsOne': { en: 'rank needs at least one snapshot file', pl: 'rank wymaga co najmniej jednego pliku zapisu' },
