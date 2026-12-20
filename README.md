@@ -36,7 +36,7 @@ The example below is generic open-source-style code from this repository
 (`test/fixtures/project`, shipped with the clone). One handler answers `[]` on
 failure; another swallows the error and leaves no trace.
 
-![looks-clean catching .catch(() => []) and a swallowed error](docs/demo.svg)
+![looks-clean catching .catch(() => []) and a swallowed error](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
 
 ```
 looks-clean — failure that is indistinguishable from an empty result
@@ -135,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/looks-clean@main
+      - uses: wojnarowicz-dev/looks-clean@v0.6.0
         with:
           path: src
           format: sarif

@@ -37,7 +37,7 @@ Przykład poniżej to zwykły kod w stylu otwartego projektu z tego repozytorium
 (`test/fixtures/project`, jedzie z klonem). Jedna obsługa przy awarii odpowiada
 `[]`; druga połyka błąd i nie zostawia śladu.
 
-![looks-clean łapie .catch(() => []) i połknięty błąd](docs/demo.svg)
+![looks-clean łapie .catch(() => []) i połknięty błąd](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
 
 ```
 looks-clean — failure that is indistinguishable from an empty result
@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/looks-clean@main
+      - uses: wojnarowicz-dev/looks-clean@v0.6.0
         with:
           path: src
           format: sarif
