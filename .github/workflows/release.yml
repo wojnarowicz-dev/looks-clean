@@ -9,7 +9,9 @@ name: release
 
 on:
   release:
-    types: [published]
+    # `released` fires for a new stable release and for a prerelease later
+    # marked stable. It does not fire for drafts or prereleases.
+    types: [released]
 
 permissions:
   contents: read
