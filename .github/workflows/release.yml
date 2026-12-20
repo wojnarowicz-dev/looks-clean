@@ -2,6 +2,8 @@
 # No npm token is stored: GitHub mints a short-lived id-token, and npm
 # exchanges it. Requires a trusted publisher on the package for this
 # workflow file, npm >= 11.5.1, and Node 22.
+# Do not pass registry-url to setup-node: without NODE_AUTH_TOKEN that
+# writes a placeholder _authToken and npm skips the OIDC exchange.
 
 name: release
 
@@ -19,25 +21,16 @@ defaults:
 
 jobs:
   publish:
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: 'https://registry.npmjs.org'
-
-      # setup-node@v4 writes `_authToken=${NODE_AUTH_TOKEN}` and, when no token
-      # is set, exports the placeholder XXXXX-XXXXX-XXXXX-XXXXX. npm then has a
-      # credential on file. Strip both so publish authenticates with OIDC only.
-      - name: drop setup-node placeholder auth
-        run: |
-          npmrc="${NPM_CONFIG_USERCONFIG:-}"
-          if [ -n "$npmrc" ] && [ -f "$npmrc" ]; then
-            sed -i '/_authToken/d' "$npmrc"
-          fi
-          echo "NODE_AUTH_TOKEN=" >> "$GITHUB_ENV"
 
       - name: ensure npm >= 11.5.1
         run: |
@@ -86,7 +79,7 @@ jobs:
 
       - name: verify release tag matches package.json
         env:
-          REF_NAME: ${{ github.ref_name }}
+          REF_NAME: ${{ github.event.release.tag_name }}
         run: |
           tag="${REF_NAME#v}"
           version="$(node -p "require('./package.json').version")"
@@ -97,6 +90,4 @@ jobs:
           echo "tag ${tag} matches package.json version ${version}"
 
       - name: publish
-        run: |
-          unset NODE_AUTH_TOKEN
-          npm publish --provenance --access public
+        run: npm publish --provenance --access public
