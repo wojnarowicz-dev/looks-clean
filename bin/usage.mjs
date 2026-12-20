@@ -48,6 +48,7 @@ export function help(COMMANDS, code = 0) {
   w('  npx looks-clean scan  ./web --layer dir --minpop 4 --verbose');
   w('  npx looks-clean diff  before.json after.json');
   w('  npx looks-clean rules');
+  w('  npx looks-clean --mcp');
   w('');
   // THE EXIT CODES BELONG IN THE HELP, not only in a README nobody opens when
   // wiring a build. `2` is the one that matters: it means the run could not

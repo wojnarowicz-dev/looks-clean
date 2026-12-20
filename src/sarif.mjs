@@ -1,0 +1,151 @@
+// looks-clean — SARIF 2.1.0 output builder (zero external dependencies).
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const PKG = require('../package.json');
+
+export const SARIF_SCHEMA = 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json';
+export const INFO_URI = 'https://github.com/wojnarowicz-dev/looks-clean';
+
+export const SARIF_RULES = {
+  swallowed: {
+    id: 'looks-clean/swallowed',
+    name: 'SwallowedError',
+    level: 'warning',
+    short: 'Error handler catches a failure without rethrowing, logging, or signalling failure.',
+    full: 'A catch or error handler absorbs an exception without propagating, reporting, or '
+      + 'distinguishing failure from normal completion, while sibling handlers in the same '
+      + 'codebase handle errors explicitly.',
+  },
+  'default-on-error': {
+    id: 'looks-clean/default-on-error',
+    name: 'DefaultOnError',
+    level: 'warning',
+    short: 'Error handler returns an empty/default value indistinguishable from valid empty data.',
+    full: 'On failure, the handler returns an empty collection, null, or default sentinel that '
+      + 'downstream callers cannot tell apart from a successful empty read.',
+  },
+  'no-timeout': {
+    id: 'looks-clean/no-timeout',
+    name: 'NoTimeout',
+    level: 'warning',
+    short: 'I/O or network call omits a timeout guard that sibling calls use.',
+    full: 'A network or external call runs without an abort signal or timeout where neighbouring '
+      + 'calls in the same family enforce a timeout guard.',
+  },
+  'same-answer': {
+    id: 'looks-clean/same-answer',
+    name: 'SameAnswerOnFailureAndEmpty',
+    level: 'warning',
+    short: 'Failure path and empty-result path return the exact same value.',
+    full: 'A function returns the same value when a read fails as when it succeeds with no data, '
+      + 'making outages indistinguishable from empty state.',
+  },
+};
+
+function ruleMeta(ruleName) {
+  return SARIF_RULES[ruleName] || {
+    id: 'looks-clean/' + ruleName,
+    name: ruleName,
+    level: 'warning',
+    short: 'looks-clean finding: ' + ruleName,
+    full: 'Failure-handling anomaly detected by looks-clean rule ' + ruleName + '.',
+  };
+}
+
+function fingerprintOf(finding, ruleId, file) {
+  // THE LINE NUMBER IS NOT PART OF THE IDENTITY. Snapshot ids already follow
+  // that rule: an unrelated edit above a finding moves the line and must not
+  // close the old Code Scanning alert and open a new one. Prefer the snapshot
+  // id when the scan produced one; otherwise hash the same semantic keys.
+  if (finding && finding.id) return String(finding.id);
+  return crypto.createHash('sha256')
+    .update([ruleId, file, (finding && finding.anchor) || ''].join('\x1f'))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+function toRelativeUri(filePath, rootDir, baseDir) {
+  const abs = path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(rootDir || process.cwd(), filePath);
+  const rel = path.relative(baseDir || process.cwd(), abs);
+  return rel.split(path.sep).join('/');
+}
+
+/**
+ * Build a valid SARIF 2.1.0 document from looks-clean findings.
+ *
+ * @param {Array<object>} findings
+ * @param {{ version?: string, root?: string, baseDir?: string, executionSuccessful?: boolean, exitCode?: number, notification?: string }} [opts]
+ */
+export function buildSarif(findings = [], opts = {}) {
+  const version = opts.version || PKG.version;
+  const rootDir = opts.root ? path.resolve(opts.root) : process.cwd();
+  const baseDir = opts.baseDir ? path.resolve(opts.baseDir) : process.cwd();
+  const executionSuccessful = opts.executionSuccessful !== false;
+  const exitCode = typeof opts.exitCode === 'number' ? opts.exitCode : (executionSuccessful ? 0 : 2);
+
+  const usedRules = [];
+  const ruleIndexById = new Map();
+
+  const results = findings.map((f) => {
+    const meta = ruleMeta(f.rule);
+    if (!ruleIndexById.has(meta.id)) {
+      ruleIndexById.set(meta.id, usedRules.length);
+      usedRules.push(meta);
+    }
+    const line = Math.max(1, Number(f.line) || 1);
+    const uri = toRelativeUri(f.file || '', rootDir, baseDir);
+    const msg = f.label ? (f.rule + ': ' + f.label) : meta.short;
+    return {
+      ruleId: meta.id,
+      ruleIndex: ruleIndexById.get(meta.id),
+      level: meta.level,
+      message: { text: msg },
+      partialFingerprints: {
+        looksCleanKey: fingerprintOf(f, meta.id, uri),
+      },
+      locations: [{
+        physicalLocation: {
+          artifactLocation: { uri },
+          region: { startLine: line },
+        },
+      }],
+    };
+  });
+
+  return {
+    $schema: SARIF_SCHEMA,
+    version: '2.1.0',
+    runs: [{
+      tool: {
+        driver: {
+          name: 'looks-clean',
+          version,
+          informationUri: INFO_URI,
+          rules: usedRules.map((r) => ({
+            id: r.id,
+            name: r.name,
+            shortDescription: { text: r.short },
+            fullDescription: { text: r.full },
+            defaultConfiguration: { level: r.level },
+          })),
+        },
+      },
+      results,
+      invocations: [{
+        executionSuccessful,
+        exitCode,
+        ...(opts.notification ? {
+          toolExecutionNotifications: [{
+            level: executionSuccessful ? 'warning' : 'error',
+            message: { text: String(opts.notification) },
+          }],
+        } : {}),
+      }],
+    }],
+  };
+}

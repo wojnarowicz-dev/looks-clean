@@ -44,7 +44,9 @@
     "resilience": "node test/resilience.mjs",
     "known-answers": "node test/known-answers.mjs",
     "readme": "node test/readme.mjs",
-    "packaged": "node test/packaged.mjs"
+    "packaged": "node test/packaged.mjs",
+    "sarif": "node test/sarif.mjs",
+    "mcp": "node test/mcp.mjs"
   },
   "keywords": [
     "static-analysis",

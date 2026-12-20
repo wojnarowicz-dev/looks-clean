@@ -26,7 +26,7 @@ const COMMANDS = {
     // kept; the argument is just a directory.
     arg: '<dir>',
     descKey: 'cmdScan',
-    options: '--rule ' + RULE_IDS.join(',') + '  --layer file|dir|root  --minpop 3  --top 15  --verbose  --json <file>  --all  --fail-on-state',
+    options: '--rule ' + RULE_IDS.join(',') + '  --layer file|dir|root  --minpop 3  --top 15  --verbose  --json <file>  --format text|json|sarif  --sarif <file>  --all  --fail-on-state',
   },
   diff: { module: null, arg: '<previous.json> <current.json>', descKey: 'cmdDiff', options: '--all (also show unchanged findings)' },
   rank: { module: null, arg: '<run.json> [more.json...]', descKey: 'cmdRank', options: '--top 20' },
@@ -38,6 +38,14 @@ const usage = (code = 0) => help(COMMANDS, code);
 
 const [cmd, ...rest] = process.argv.slice(2);
 
+if (cmd === '--mcp' || cmd === 'mcp') {
+  const { startMcpServer } = await import(mod('mcp.mjs'));
+  await new Promise((resolve) => {
+    const rl = startMcpServer(process.stdin, process.stdout);
+    rl.on('close', resolve);
+  });
+  process.exit(0);
+}
 if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') usage(0);
 if (cmd === '--version' || cmd === '-v') {
   const { createRequire } = await import('node:module');

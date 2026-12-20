@@ -10,7 +10,9 @@
 // The rules are run in a fixed order and their findings are sorted before the
 // snapshot is built, so two runs over the same tree produce byte-identical
 // output. That is what makes the golden tests worth anything.
+import fs from 'node:fs';
 import path from 'node:path';
+import { buildSarif } from './sarif.mjs';
 import { t } from './lang.mjs';
 import { makeFlag, hasFlag, valueOf } from './args.mjs';
 import { reportNonUtf8, reportUnreadable, unreadableFiles } from './input.mjs';
@@ -31,6 +33,73 @@ const TOP = Math.max(1, +flag('top', 15) || 15);
 const MINPOP = Math.max(2, +flag('minpop', 3) || 3);
 const VERBOSE = hasFlag(argv, 'verbose');
 const FAIL_ON_STATE = hasFlag(argv, 'fail-on-state');
+const FORMAT = String(valueOf(argv, 'format', 'text')).toLowerCase();
+const SARIF_FILE = valueOf(argv, 'sarif');
+if (hasFlag(argv, 'sarif') && !SARIF_FILE) {
+  console.error(t('sarifNeedsPath'));
+  process.exit(2);
+}
+if (FORMAT !== 'text' && FORMAT !== 'json' && FORMAT !== 'sarif') {
+  console.error(t('unknownFormat', FORMAT));
+  process.exit(2);
+}
+
+function writeSarifFile(doc) {
+  if (!SARIF_FILE || !doc) return true;
+  const target = path.resolve(SARIF_FILE);
+  try {
+    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+      const e = new Error('cannot write over a directory');
+      e.code = 'EISDIR';
+      throw e;
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+    return true;
+  } catch (err) {
+    console.error(t('sarifWriteFailed', SARIF_FILE, err && err.code ? err.code : (err && err.message ? err.message : String(err))));
+    if (err && err.code === 'EISDIR') console.error(t('sarifWriteHintDir'));
+    // Same rule as writeSnapshot: after the parser is loaded, process.exit can
+    // abort on Windows and replace a clean 2 with a crash code.
+    process.exitCode = 2;
+    return false;
+  }
+}
+
+function buildScanSarif(findings, exitCode, notification) {
+  return buildSarif(findings, {
+    root: ROOT,
+    baseDir: process.cwd(),
+    executionSuccessful: exitCode !== 2,
+    exitCode,
+    notification: notification || undefined,
+  });
+}
+
+function emitStructured(snap, exitCode, notification) {
+  // prepare() may already have set 2 after a failed --json write. The SARIF
+  // invocation has to carry the same status the process will return.
+  if (process.exitCode === 2) {
+    exitCode = 2;
+    notification = notification || t('sarifOutputWriteFailed');
+  }
+  const findings = snap.findings || [];
+  const sarifDoc = (FORMAT === 'sarif' || SARIF_FILE)
+    ? buildScanSarif(findings, exitCode, notification)
+    : null;
+  const wrote = writeSarifFile(sarifDoc);
+  if (FORMAT === 'sarif') {
+    if (wrote && sarifDoc) process.stdout.write(JSON.stringify(sarifDoc, null, 2) + '\n');
+    resultExit(exitCode);
+    return true;
+  }
+  if (FORMAT === 'json') {
+    process.stdout.write(JSON.stringify(snap, null, 2) + '\n');
+    resultExit(exitCode);
+    return true;
+  }
+  return false;
+}
 
 const LAYER = String(flag('layer', 'file'));
 if (LAYER !== 'file' && LAYER !== 'dir' && LAYER !== 'root') {
@@ -57,11 +126,6 @@ const files = collectFiles(ROOT, cfg);
 {
   const missing = noSourcesIn(files.script.length + files.html.length, extensionsShort(), ROOT);
   if (missing) {
-    console.log(t('scanTitle'));
-    console.log(t('root') + ROOT);
-    console.log('');
-    console.log(missing);
-
     // NOTHING READ IS NOT A CLEAN RESULT. This branch said exactly that, in
     // three careful sentences, and then exited 0 — so every build calling this
     // tool on a path that holds no source it can parse was told the code was
@@ -72,30 +136,36 @@ const files = collectFiles(ROOT, cfg);
     // no file cannot tell "the tool did not run" from "the tool found
     // nothing", which is the same mistake one layer further out.
     const summary = { actionable: 0, explained: 0, notApplicable: 0, unreachable: 1 };
-    console.log('');
-    console.log(t('summaryLine', 0, 0, 0, 1));
-    console.log(t('summaryUnreachableFatal'));
-
-    const out = valueOf(argv, 'json');
-    if (out) {
-      writeSnapshot(out, {
-        mutedCount: 0,
-        mutedByCommentCount: 0,
-        summary,
-        version: SNAPSHOT_VERSION,
-        tool: 'looks-clean',
-        detector: 'scan',
-        root: ROOT,
-        args: [],
-        createdAt: new Date().toISOString(),
-        counts: {
-          files: 0, htmlBlocks: 0, functions: 0, handlers: 0, reads: 0,
-          findings: 0, passedOver: 0, noConvention: 0, parseErrors: 0,
-          generated: 0, unreadable: 0, notReadBehindExclusions: 0,
-        },
-        findings: [],
-      });
+    if (FORMAT === 'text') {
+      console.log(t('scanTitle'));
+      console.log(t('root') + ROOT);
+      console.log('');
+      console.log(missing);
+      console.log('');
+      console.log(t('summaryLine', 0, 0, 0, 1));
+      console.log(t('summaryUnreachableFatal'));
     }
+
+    const emptySnap = {
+      mutedCount: 0,
+      mutedByCommentCount: 0,
+      summary,
+      version: SNAPSHOT_VERSION,
+      tool: 'looks-clean',
+      detector: 'scan',
+      root: ROOT,
+      args: [],
+      createdAt: new Date().toISOString(),
+      counts: {
+        files: 0, htmlBlocks: 0, functions: 0, handlers: 0, reads: 0,
+        findings: 0, passedOver: 0, noConvention: 0, parseErrors: 0,
+        generated: 0, unreadable: 0, notReadBehindExclusions: 0,
+      },
+      findings: [],
+    };
+    const out = valueOf(argv, 'json');
+    if (out) writeSnapshot(out, emptySnap);
+    emitStructured(emptySnap, 2, t('summaryUnreachableFatal').trim());
     process.exit(2);
   }
 }
@@ -158,7 +228,18 @@ const w = prepare(argv, {
   findings,
 });
 
+// ------------------------------------------------------------------ sarif / structured formats
+{
+  const exitCode = exitCodeFor(w.snap.summary, {
+    newActionable: w.newCount,
+    failOnState: FAIL_ON_STATE,
+  });
+  const notification = exitCode === 2 ? t('summaryUnreachableFatal').trim() : null;
+  emitStructured(w.snap, exitCode, notification);
+}
+
 // ------------------------------------------------------------------ report
+if (FORMAT === 'text') {
 console.log(t('scanTitle'));
 console.log(t('root') + ROOT);
 console.log(t('scanStats', ir.filesRead, ir.functions.length, ir.handlers.length, ir.reads.length));
@@ -283,6 +364,7 @@ resultExit(exitCodeFor(w.snap.summary, {
 }));
 reportUnreadable(ir.rel);
 reportNonUtf8(ir.rel);
+}
 
 // ------------------------------------------------------------------ printing
 function print(f, n) {
