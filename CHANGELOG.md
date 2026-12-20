@@ -61,7 +61,7 @@ file that will not parse, a path it cannot open. It used to exit `0` there, so a
 build pointed at a path holding no source this tool can read was being told the
 code was fine. If your job treats any non-zero code as failure, nothing changes
 for you. If it distinguishes them, `2` is now reachable on a run that previously
-returned `0`. The full rule is under [Exit codes](README.md#exit-codes).
+returned `0`. The full rule is under [Exit codes](docs/reference.md#exit-codes).
 
 Everything else:
 
@@ -89,7 +89,7 @@ wychodziło tam `0`, więc budowanie wycelowane w katalog bez kodu, który to
 narzędzie umie czytać, dostawało informację, że kod jest w porządku. Jeśli Twoje
 zadanie traktuje każdy niezerowy kod jako porażkę, nic się dla Ciebie nie
 zmienia. Jeśli je rozróżnia, `2` jest teraz osiągalne tam, gdzie wcześniej
-zwracało `0`. Pełna reguła w [Kodach wyjścia](README.pl.md#kody-wyjścia).
+zwracało `0`. Pełna reguła w [Kodach wyjścia](docs/reference.pl.md#kody-wyjścia).
 
 Reszta:
 

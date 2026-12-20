@@ -123,7 +123,7 @@ console.log('  the fact (src/languages.mjs): ' + NAMES.join(', '));
 console.log('');
 
 // ---------------------------------------------------------------- the pages
-for (const page of ['README.md', 'README.pl.md']) {
+for (const page of ['README.md', 'README.pl.md', 'docs/reference.md', 'docs/reference.pl.md']) {
   const raw = fs.readFileSync(path.join(ROOT, page), 'utf8');
   const lines = raw.split(/\r?\n/);
   // The marker is read from the four lines above the paragraph, which is where

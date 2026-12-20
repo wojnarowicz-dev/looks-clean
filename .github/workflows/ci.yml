@@ -27,11 +27,11 @@
 #
 #   * a ::warning:: annotation on the run, which GitHub shows in amber
 #   * a job summary that NAMES every answer that could not be checked
-#   * a second badge in both READMEs, permanent and checked by test/readme.mjs,
+#   * a second badge in both reference pages, permanent and checked by test/readme.mjs,
 #     saying how many known answers need material CI does not have
 #
 # The green badge therefore never stands alone. The yellow known-answers badge
-# sits in "How often it is wrong" on both READMEs, with a sentence saying
+# sits in "How often it is wrong" on both reference pages, with a sentence saying
 # exactly what green does not cover.
 #
 # Exit 1 is red, without qualification. A known answer that was reachable and
