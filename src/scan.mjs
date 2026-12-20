@@ -77,6 +77,12 @@ function buildScanSarif(findings, exitCode, notification) {
 }
 
 function emitStructured(snap, exitCode, notification) {
+  // prepare() may already have set 2 after a failed --json write. The SARIF
+  // invocation has to carry the same status the process will return.
+  if (process.exitCode === 2) {
+    exitCode = 2;
+    notification = notification || t('sarifOutputWriteFailed');
+  }
   const findings = snap.findings || [];
   const sarifDoc = (FORMAT === 'sarif' || SARIF_FILE)
     ? buildScanSarif(findings, exitCode, notification)

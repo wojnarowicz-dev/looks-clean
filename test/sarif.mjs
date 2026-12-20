@@ -138,3 +138,19 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   fs.rmSync(tmpDir, { recursive: true, force: true });
   console.log('  PASS  empty scan emits unsuccessful SARIF, not a clean text report');
 }
+
+{
+  const r = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en',
+    '--format', 'sarif', '--json', os.tmpdir(),
+  ], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(r.status, 2, 'failed --json write must exit 2, got ' + r.status + ' ' + r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.runs[0].invocations[0].executionSuccessful, false);
+  assert.equal(doc.runs[0].invocations[0].exitCode, 2);
+  console.log('  PASS  SARIF records exit 2 when the --json snapshot cannot be written');
+}

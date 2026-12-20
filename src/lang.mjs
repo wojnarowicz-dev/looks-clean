@@ -99,6 +99,9 @@ const S = {
   'sarifWriteHintDir': {
     en: '   --sarif takes the path of a FILE to write, and that is a directory.',
     pl: '   --sarif przyjmuje sciezke PLIKU do zapisania, a to jest katalog.' },
+  'sarifOutputWriteFailed': {
+    en: 'A requested output file could not be written, so this run is incomplete.',
+    pl: 'Nie udalo sie zapisac zadanego pliku wyjsciowego, wiec ten przebieg jest niepelny.' },
   'unknownLayer': { en: 'Unknown layer: {0}. Allowed: file, dir, root.', pl: 'Nieznana warstwa: {0}. Dozwolone: file, dir, root.' },
   'diffNeedsTwo': { en: 'diff needs two files: <previous.json> <current.json>', pl: 'diff wymaga dwoch plikow: <poprzedni.json> <biezacy.json>' },
   'rankNeedsOne': { en: 'rank needs at least one snapshot file', pl: 'rank wymaga co najmniej jednego pliku zapisu' },
