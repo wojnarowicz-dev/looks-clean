@@ -6,10 +6,10 @@
 // the file, so there is no revision to check out. What survives is the comment
 // the fix left behind, which names it exactly:
 //
-//     "Blad odczytu MUSI przerwac operacje. Wczesniej ladowal w
-//      `storagePaths = []`, czyli awaria byla nieodrozninalna od 'ten
-//      uzytkownik nie ma grafik' — i krok 2 po cichu nie kasowal niczego,
-//      zostawiajac pliki w buckecie po skasowanym koncie."
+//     "A read error MUST abort the operation. Previously it landed in
+//      `storagePaths = []`, so the failure was indistinguishable from 'this
+//      user has no images' — and step 2 silently deleted nothing,
+//      leaving files in the bucket after the deleted account."
 //
 // The shape below is that quotation put back into code. The three neighbouring
 // error branches are copied from the file as it stands: each of them ends the
