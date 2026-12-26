@@ -1,12 +1,20 @@
+<div align="center">
+
 # looks-clean
 
-[![tests](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml)
+**Szuka miejsc, w których awaria wygląda dokładnie jak pusty wynik.**
+
+[![CI](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/looks-clean.svg)](https://www.npmjs.com/package/looks-clean)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-*[English](README.md)* · [Dokumentacja](docs/reference.pl.md) · [Changelog](CHANGELOG.md)
+<sub>wtyczka Claude Code · serwer MCP · GitHub Action · Node 18+ · Linux i Windows</sub>
 
-**Szuka miejsc, w których awaria wygląda dokładnie jak pusty wynik.**
+[Szybki start](#szybki-start) · [Dokumentacja](docs/reference.pl.md) · [Changelog](CHANGELOG.md) · [English](README.md)
+
+![looks-clean łapie .catch(() => []) i połknięty błąd](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
+
+</div>
 
 Obsługa, która nie jest pusta, nadal potrafi ukryć awarię. ESLint `no-empty`
 milczy, bo blok nie jest pusty:
@@ -33,11 +41,11 @@ npx looks-clean scan .
 Node 18 albo nowszy. Nie trzeba klonować, nie trzeba niczego ustawiać, nie ma
 pliku konfiguracyjnego.
 
+Ta strona opisuje wersję 0.6.0. W npm jest jeszcze 0.5.1; do czasu publikacji 0.6.0 zainstaluj aktualny kod w swoim projekcie: `npm install -D github:wojnarowicz-dev/looks-clean`, a powyższe polecenie użyje właśnie jego.
+
 Przykład poniżej to zwykły kod w stylu otwartego projektu z tego repozytorium
 (`test/fixtures/project`, jedzie z klonem). Jedna obsługa przy awarii odpowiada
 `[]`; druga połyka błąd i nie zostawia śladu.
-
-![looks-clean łapie .catch(() => []) i połknięty błąd](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
 
 ```
 looks-clean — failure that is indistinguishable from an empty result
@@ -136,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/looks-clean@v0.6.0
+      - uses: wojnarowicz-dev/looks-clean@main
         with:
           path: src
           format: sarif

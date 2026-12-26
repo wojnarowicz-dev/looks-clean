@@ -1,12 +1,20 @@
+<div align="center">
+
 # looks-clean
 
-[![tests](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml)
+**Finds the places where a failure looks exactly like an empty result.**
+
+[![CI](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/looks-clean/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/looks-clean.svg)](https://www.npmjs.com/package/looks-clean)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-*[Polski](README.pl.md)* · [Reference](docs/reference.md) · [Changelog](CHANGELOG.md)
+<sub>Claude Code plugin · MCP server · GitHub Action · Node 18+ · Linux and Windows</sub>
 
-**Finds the places where a failure looks exactly like an empty result.**
+[Quick start](#quick-start) · [Reference](docs/reference.md) · [Changelog](CHANGELOG.md) · [Polski](README.pl.md)
+
+![looks-clean catching .catch(() => []) and a swallowed error](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
+
+</div>
 
 A handler that is not empty still hides the failure. ESLint `no-empty` stays
 silent, because the block is not empty:
@@ -32,11 +40,11 @@ npx looks-clean scan .
 
 Node 18 or newer. Nothing to clone, nothing to configure, no config file.
 
+This page describes 0.6.0. npm still serves 0.5.1; until 0.6.0 is published, install the current code in your project with `npm install -D github:wojnarowicz-dev/looks-clean` and the command above will use it.
+
 The example below is generic open-source-style code from this repository
 (`test/fixtures/project`, shipped with the clone). One handler answers `[]` on
 failure; another swallows the error and leaves no trace.
-
-![looks-clean catching .catch(() => []) and a swallowed error](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
 
 ```
 looks-clean — failure that is indistinguishable from an empty result
@@ -135,7 +143,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/looks-clean@v0.6.0
+      - uses: wojnarowicz-dev/looks-clean@main
         with:
           path: src
           format: sarif
