@@ -1,5 +1,5 @@
 name: 'looks-clean — Silent Failure & Error Handling Audit'
-description: 'Detect swallowed errors, default-on-error fallbacks, missing timeouts, and indistinguishable failure/empty paths in JS, TS, Java, and Dart.'
+description: 'Find swallowed errors, defaults returned on failure and missing timeouts in JavaScript, TypeScript, Java and Dart.'
 branding:
   icon: 'eye'
   color: 'blue'
