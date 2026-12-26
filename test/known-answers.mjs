@@ -106,8 +106,8 @@ const once = (key, fn) => {
   return memo.get(key);
 };
 
-// 6f4cdd6 is "Publikacja na npm: paczka bez testow i sekcja npx na poczatku
-// README" — the revision these two answers were last verified against, and the
+// 6f4cdd6 is "npm publication: package without tests and npx section at the start
+// of README" — the revision these two answers were last verified against, and the
 // one they are read at from now on. Its test/known-answers.mjs holds the
 // swallowed catch at line 77 and the null-findings read at line 46.
 const ODD_REV = '6f4cdd6';
@@ -132,7 +132,7 @@ const oddOneOutTests = () => once('odd', () => {
 });
 
 // The material for answer 2 is the revision BEFORE the fix. 44db12c is
-// "Opinie i zgloszenia: trzy stany zamiast pustej listy"; its parent still has
+// "Feedback and reports: three states instead of an empty list"; its parent still has
 // the collapse, and already has the three neighbours that make it a deviation.
 const webBeforeFix = () => once('web', () => {
   if (!exists(WEB)) return { skip: 'no checkout at ' + WEB + ' — set LC_WEB' };
@@ -161,7 +161,7 @@ const webBeforeFix = () => once('web', () => {
 });
 
 // The material for answer 7 is again the revision BEFORE the fix. 6bf5971 is
-// "Defekt B7: nieudany odczyt listy pokazuje 'nie dalo sie odczytac'"; its parent
+// "Defect B7: a failed list read shows 'could not read'"; its parent
 // still returns an empty list from both catch blocks.
 //
 // THE WHOLE DIRECTORY IS EXTRACTED, NOT THE ONE FILE, and that is the contract

@@ -20,10 +20,10 @@ Obsługa, która nie jest pusta, nadal potrafi ukryć awarię. ESLint `no-empty`
 milczy, bo blok nie jest pusty:
 
 ```js
-// trzej sąsiedzi w tym pliku już odpowiadają z wynikiem obok wartości
+// three neighbours in this file already answer with the outcome attached
 .catch(() => ({ known: false, value: [] }));
 
-// ta jedna nie — trzy sekundy i błąd jest niewidoczny dla lintera
+// this one does not — three seconds, and the bug is invisible to a linter
 .catch(() => []);
 ```
 
@@ -103,7 +103,7 @@ summary: actionable=5  explained=0  notApplicable=0  unreachable=0
 Odtwórz to u siebie z klonu — `test/fixtures/` jedzie z repozytorium, nie
 z paczką:
 
-<!-- lc:clone-only reason="test/fixtures/ jedzie z repozytorium, nie z paczka" -->
+<!-- lc:clone-only reason="test/fixtures/ ships with the repository, not with the package" -->
 
     $ looks-clean scan test/fixtures/project --config test/fixtures/golden.config.json --rule default-on-error,swallowed --top 2
 

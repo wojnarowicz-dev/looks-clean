@@ -15,10 +15,10 @@ rady sprawdzić*. Porównuje każde miejsce z jego sąsiadami, nie ze zbiorem re
 Obsługa, która nie jest pusta, nadal potrafi ukryć awarię:
 
 ```js
-// trzej sąsiedzi w tym pliku już odpowiadają z wynikiem obok wartości
+// three neighbours in this file already answer with the outcome attached
 .catch(function () { return { known: false, value: [] }; });
 
-// ta jedna nie — ESLint `no-empty` milczy, bo blok nie jest pusty
+// this one does not — ESLint `no-empty` is silent, because the block is not empty
 .catch(function () { return []; });
 ```
 
@@ -118,7 +118,7 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 Nazwanie tego wprost to jedyny powód, żeby uwierzyć w cokolwiek dalej na tej
 stronie.
 
-<!-- lc:scope-ok reason="wymienia lintery, ktore juz zglaszaja pusty catch; nie obiecuje zakresu skanu" -->
+<!-- lc:scope-ok reason="names linters that already report an empty catch; promises no scan scope" -->
 
 Pusty `catch` zgłaszają już **ESLint** (`no-empty`), **typescript-eslint**
 (ta sama reguła na TypeScripcie), **analizator Darta** (`empty_catches`) i
@@ -579,7 +579,7 @@ POPRAWKA
 Odtwórz to u siebie z klonu — `test/fixtures/` jedzie z repozytorium, nie
 z paczką:
 
-<!-- lc:clone-only reason="test/fixtures/ jedzie z repozytorium, nie z paczka" -->
+<!-- lc:clone-only reason="test/fixtures/ ships with the repository, not with the package" -->
 
     $ looks-clean scan test/fixtures/project --rule default-on-error --top 1
 
