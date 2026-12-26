@@ -53,7 +53,7 @@ export function normaliseText(s) {
 /**
  * Unwraps the wrappers that do not change what a value MEANS:
  *   `[] as string[]`, `(<any>[])`, `([])`, `await []`, `(List<File>) null`.
- * Without this, a TypeScript file answering `[] as Dream[]` on one path and `[]`
+ * Without this, a TypeScript file answering `[] as Note[]` on one path and `[]`
  * on the other reads as two different answers, and rule 4 misses the collision
  * that a reader would spot at a glance.
  */

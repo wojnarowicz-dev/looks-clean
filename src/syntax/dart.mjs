@@ -126,12 +126,12 @@ const strip = s => normaliseText(s).replace(/<[^>]*>/g, '');
 /**
  * The callee is the text in front of the call's last argument list.
  *
- * `sb.from('dreams').select()` is a method_invocation containing another one,
+ * `sb.from('notes').select()` is a method_invocation containing another one,
  * and the grammar gives neither an `object` nor a `name` field — so the callee
  * is read off the source instead: everything before the final `argument_part`,
  * with the inner arguments squeezed out.
  *
- *   `sb.from('dreams').select()`  ->  `sb.from.select`
+ *   `sb.from('notes').select()`  ->  `sb.from.select`
  *
  * Which is the same shape the supabase matcher in reads.mjs already expects, so
  * a Dart chain is recognised by the table that was written for JavaScript.
