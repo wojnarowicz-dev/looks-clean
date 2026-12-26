@@ -51,7 +51,7 @@ export const BINDING_REF_TYPES = new Set(['identifier', 'identifier_dollar_escap
 // Dart's own console call, and Flutter's. Neither matches the shared
 // vocabulary, which was written for `console.*` and the JavaScript logging
 // packages. `print` is listed here and nowhere else for that reason.
-export const TRACE_NAMES = new Set(['debugPrint', 'print']);
+export const TRACE_NAMES = new Set(['debugPrint', 'print', 'showSnackBar']);
 
 // See the note in js.mjs.
 

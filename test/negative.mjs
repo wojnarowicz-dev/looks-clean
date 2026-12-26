@@ -88,6 +88,10 @@ const CASES = [
     'no neighbour does it the other way, so there is nothing to deviate from'],
   ['alone.js', 'a read with no neighbours at all',
     'an absence of evidence, not a finding'],
+  ['forwarded.js', 'handlers that pass the error on',
+    'a shorthand property and an if (error) branch that uses the error'],
+  ['snackbar.dart', 'a handler that shows the failure in a snack bar',
+    'showSnackBar is a trace even when the catch binds _'],
 ];
 for (const [file, what] of CASES) {
   const hits = clean.snap.findings.filter(f => f.file.endsWith(file));
@@ -105,6 +109,26 @@ check('the uniform layer is passed over for want of a convention',
 check('neither silence is left uncounted',
   /passed over for want of neighbours: \d/.test(clean.out) &&
   /every peer does it the same way[^\n]*: \d/.test(clean.out), '');
+
+// An `if (error)` branch that never mentions `error` is still a swallower.
+// Recognising the names in the condition as bindings must not treat the
+// condition itself as a use of the failure.
+{
+  const ignoringDir = path.join(TMP, 'ignoring');
+  fs.mkdirSync(ignoringDir, { recursive: true });
+  fs.writeFileSync(path.join(ignoringDir, 'notes.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  const ignoring = scan(ignoringDir);
+  const hit = ignoring && ignoring.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('notes.js') && f.line === 3);
+  check('an if (error) branch that ignores the error is still reported',
+    !!hit, hit ? hit.file + ':' + hit.line : 'no swallowed finding on line 3');
+}
 
 // ---------------------------------------------------------------- the controls
 //

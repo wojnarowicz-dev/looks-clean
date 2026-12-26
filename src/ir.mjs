@@ -194,7 +194,8 @@ export function analyse(tree, file, off = 0, syn) {
   // ------------------------------------------------------------ handlers
   function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames }) {
     const binding = param ? syn.bindingText(param) : null;
-    const effects = handlerEffects(body, binding);
+    const bindings = binding ? [binding] : (errorNames || []).filter(n => n !== '<not ok>');
+    const effects = handlerEffects(body, bindings);
     return {
       file,
       lang: syn.name,
@@ -234,7 +235,7 @@ export function analyse(tree, file, off = 0, syn) {
    * the variable was not named `error`; and it would have passed any handler
    * that logged and then returned the ambiguous value anyway.
    */
-  function handlerEffects(body, binding) {
+  function handlerEffects(body, bindings) {
     const e = {
       usesBinding: false, logs: false, rethrows: false,
       assignsErrorTarget: false, statements: 0, empty: true,
@@ -244,7 +245,7 @@ export function analyse(tree, file, off = 0, syn) {
     walk(body, n => {
       if (n.type === 'comment') return;
       if (syn.STATEMENT_TYPES.has(n.type)) { e.statements++; e.empty = false; }
-      if (syn.BINDING_REF_TYPES.has(n.type) && binding && n.text === binding) e.usesBinding = true;
+      if (syn.BINDING_REF_TYPES.has(n.type) && bindings.includes(n.text)) e.usesBinding = true;
       if (syn.RETHROW_TYPES.has(n.type)) e.rethrows = true;
       if (syn.isCall(n)) {
         const c = syn.calleeText(n);

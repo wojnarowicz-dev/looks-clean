@@ -3,6 +3,14 @@
 All notable changes to this project are recorded here. The format follows the
 notes that used to sit at the top of the README.
 
+## Unreleased
+
+* **`swallowed` recognises three more ways a handler uses the failure.** An
+  error passed on as a shorthand property (`{ error }`), an `if (error)` branch
+  that uses the error, and a Dart handler that calls `showSnackBar` are no
+  longer reported as swallowed. An `if (error)` branch that ignores the error
+  is still reported.
+
 ## 0.6.0 — 2026-12-20
 
 **The landing page is shorter. The tool is the same.** If you run this in CI,
