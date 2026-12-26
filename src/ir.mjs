@@ -53,15 +53,139 @@ function enclosingStatement(node, syn) {
   return n || node;
 }
 
+const MEMBER_ACCESS_TYPES = new Set([
+  'member_expression', 'field_access',
+  'unconditional_assignable_selector', 'conditional_assignable_selector',
+]);
+
+const PARAM_PARENT_TYPES = new Set([
+  'formal_parameters', 'formal_parameter', 'formal_parameter_list',
+  'required_parameter', 'optional_parameter',
+  'catch_parameters', 'catch_formal_parameter',
+  'inferred_parameters',
+]);
+
+const PATTERN_TYPES = new Set(['array_pattern', 'object_pattern', 'rest_pattern']);
+const PATTERN_DEFAULT_TYPES = new Set(['assignment_pattern', 'object_assignment_pattern']);
+
+/** `result?.error` and `result.error` are the same read. */
+function memberAccessPath(node) {
+  if (!node || !MEMBER_ACCESS_TYPES.has(node.type)) return null;
+  return normaliseText(node.text).replace(/\?\./g, '.');
+}
+
+/** The property half of `result.error`, not a binding named `error`. */
+function isMemberPropertyName(node) {
+  const p = node.parent;
+  if (!p) return false;
+  if (p.type === 'member_expression') {
+    const prop = p.childForFieldName('property');
+    return !!(prop && prop.id === node.id);
+  }
+  if (p.type === 'field_access') {
+    const obj = p.childForFieldName('object');
+    return !(obj && obj.id === node.id);
+  }
+  if (p.type === 'unconditional_assignable_selector' ||
+    p.type === 'conditional_assignable_selector') {
+    const first = p.namedChild(0);
+    return !(first && first.id === node.id);
+  }
+  return false;
+}
+
+function containsNode(outer, inner) {
+  return !!(outer && inner &&
+    inner.startIndex >= outer.startIndex && inner.endIndex <= outer.endIndex);
+}
+
+/**
+ * A name written as a declaration, a parameter, a label or an object key is
+ * not a read of the failure. `const error = 'x'` and `show(error: 'oops')`
+ * spell the same identifier a use would, and counting them hid swallowers.
+ * A default value is a read: `function f(x = error)` uses the failure.
+ */
+function isNonReadBindingSite(node) {
+  if (node.type === 'property_identifier') return true;
+  let n = node;
+  while (n.parent) {
+    const p = n.parent;
+    if (p.type === 'label') return true;
+    if (PARAM_PARENT_TYPES.has(p.type)) {
+      const value = p.childForFieldName && p.childForFieldName('value');
+      if (value && containsNode(value, node)) return false;
+      return true;
+    }
+    // Dart writes `[x = error]` with the default as a sibling identifier,
+    // not as a `value` field of the parameter.
+    if (p.type === 'optional_formal_parameters')
+      return !(n.type === 'identifier' && n.parent === p);
+    if (p.type === 'catch_clause') {
+      const param = p.childForFieldName('parameter');
+      if (param && param.id === node.id) return true;
+    }
+    if (p.type === 'arrow_function') {
+      const param = p.childForFieldName('parameter');
+      if (param && param.id === node.id) return true;
+    }
+    if (p.type === 'lambda_expression') {
+      const params = p.childForFieldName('parameters');
+      if (params && (params.id === node.id || containsNode(params, node))) return true;
+    }
+    if (PATTERN_DEFAULT_TYPES.has(p.type)) {
+      const right = p.childForFieldName('right');
+      if (right && containsNode(right, node)) return false;
+      n = p;
+      continue;
+    }
+    if (p.type === 'pair_pattern') {
+      n = p;
+      continue;
+    }
+    if (PATTERN_TYPES.has(p.type)) return true;
+    if (p.type === 'for_in_statement') {
+      const left = p.childForFieldName('left');
+      return !!(left && (left.id === node.id || containsNode(left, node)));
+    }
+    // `final saved = error, other = 1` — the first named child is the
+    // declared name; later children are the initializer and are reads.
+    if (p.type === 'initialized_identifier') {
+      const declared = p.namedChild(0);
+      return !!(declared && declared.id === node.id);
+    }
+    if (p.childForFieldName) {
+      const name = p.childForFieldName('name');
+      if (name && name.id === node.id) return true;
+      const key = p.childForFieldName('key');
+      if (key && key.id === node.id) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+/** True when `stmt` names `name` as its own identifier, not as a substring. */
+function sourceMentionsName(stmt, name) {
+  if (!name) return false;
+  const hay = stmt.replace(/\?\./g, '.');
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?:^|[^\\w$])' + escaped + '(?:$|[^\\w$])').test(hay);
+}
+
 /** The names an `if` condition tests for failure, or null when it tests nothing of the sort. */
 function errorNamesInCondition(cond, syn) {
   if (!cond) return null;
   const names = [];
   let sawNegatedOk = false;
   walk(cond, n => {
-    if (syn.IDENT_TYPES.has(n.type)) {
-      if (ERROR_NAME.test(n.text)) names.push(n.text);
+    const path = memberAccessPath(n);
+    if (path) {
+      const prop = path.split('.').pop();
+      if (ERROR_NAME.test(prop)) names.push(path);
+      return;
     }
+    if (isMemberPropertyName(n)) return;
+    if (syn.IDENT_TYPES.has(n.type) && ERROR_NAME.test(n.text)) names.push(n.text);
   });
   const text = normaliseText(cond.text);
   if (/^!(\w+\.)*ok$|[!(]res(ponse)?\.ok|![\w.]*\.ok\b/.test(text) ||
@@ -194,7 +318,8 @@ export function analyse(tree, file, off = 0, syn) {
   // ------------------------------------------------------------ handlers
   function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames }) {
     const binding = param ? syn.bindingText(param) : null;
-    const effects = handlerEffects(body, binding);
+    const bindings = binding ? [binding] : (errorNames || []).filter(n => n !== '<not ok>');
+    const effects = handlerEffects(body, bindings);
     return {
       file,
       lang: syn.name,
@@ -234,7 +359,7 @@ export function analyse(tree, file, off = 0, syn) {
    * the variable was not named `error`; and it would have passed any handler
    * that logged and then returned the ambiguous value anyway.
    */
-  function handlerEffects(body, binding) {
+  function handlerEffects(body, bindings) {
     const e = {
       usesBinding: false, logs: false, rethrows: false,
       assignsErrorTarget: false, statements: 0, empty: true,
@@ -244,7 +369,10 @@ export function analyse(tree, file, off = 0, syn) {
     walk(body, n => {
       if (n.type === 'comment') return;
       if (syn.STATEMENT_TYPES.has(n.type)) { e.statements++; e.empty = false; }
-      if (syn.BINDING_REF_TYPES.has(n.type) && binding && n.text === binding) e.usesBinding = true;
+      if (syn.BINDING_REF_TYPES.has(n.type) && !isNonReadBindingSite(n) &&
+        bindings.includes(n.text)) e.usesBinding = true;
+      const path = memberAccessPath(n);
+      if (path && bindings.includes(path)) e.usesBinding = true;
       if (syn.RETHROW_TYPES.has(n.type)) e.rethrows = true;
       if (syn.isCall(n)) {
         const c = syn.calleeText(n);
@@ -522,7 +650,17 @@ export function analyse(tree, file, off = 0, syn) {
       // the read whose own statement introduced it.
       candidates = reads.filter(r =>
         r.fn === h.fn && r.startIndex < h.startIndex &&
-        h.errorNames.some(nm => nm !== '<not ok>' && sourceBetween(r.stmtStart, r.stmtEnd).includes(nm)));
+        h.errorNames.some(nm => {
+          if (nm === '<not ok>') return false;
+          const stmt = sourceBetween(r.stmtStart, r.stmtEnd);
+          if (sourceMentionsName(stmt, nm)) return true;
+          // `const result = await read(); if (result.error)` — the read
+          // introduced `result`, not the property spelling `result.error`.
+          // The root must be a whole identifier: `results` is not `result`,
+          // and an empty root from a path that starts with `.` matches nothing.
+          const rootName = nm.includes('.') ? nm.split('.')[0] : '';
+          return sourceMentionsName(stmt, rootName);
+        }));
       candidates = candidates.slice(-1);
     }
     if (candidates.length) {

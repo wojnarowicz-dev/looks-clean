@@ -3,6 +3,24 @@
 All notable changes to this project are recorded here. The format follows the
 notes that used to sit at the top of the README.
 
+## Unreleased
+
+* **`swallowed` recognises three more ways a handler uses the failure.** An
+  error passed on as a shorthand property (`{ error }`), an `if (error)` branch
+  that uses the error, and a Dart handler that calls `showSnackBar` are no
+  longer reported as swallowed. An `if (error)` branch that ignores the error
+  is still reported.
+* **A declaration, a Dart named-argument label, and an unrelated variable
+  spelled `error` are not reads of the failure.** `if (error) { const error = 'x'; }`
+  and `if (error != null) { show(error: 'oops'); }` are still reported.
+  `if (result.error) { return Response.json(result.error); }` is a use of the
+  failure; `if (result.error) { const x = error; }` is not. Pattern bindings
+  such as `const [error] = xs` and `const { code: error } = other`, and a Java
+  lambda parameter named `error`, are declarations too. A Dart initializer
+  such as `final x = 1, saved = error` is a read. The read that introduced
+  `result` is matched as a whole name, so a later `results` does not take
+  the handler.
+
 ## 0.6.0 — 2026-12-20
 
 **The landing page is shorter. The tool is the same.** If you run this in CI,

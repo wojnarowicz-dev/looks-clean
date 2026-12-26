@@ -45,7 +45,8 @@ export const IDENT_TYPES = new Set([
 // names appear in this condition". `catch (e) { send({ e: 1 }) }` holds a
 // property_identifier spelled `e` that has nothing to do with the binding,
 // and counting it would call that handler one that uses the failure.
-export const BINDING_REF_TYPES = new Set(['identifier']);
+// `{ error, code }` uses the error as much as `{ error: error, code }` does.
+export const BINDING_REF_TYPES = new Set(['identifier', 'shorthand_property_identifier']);
 
 // Calls this language spells as output that the shared trace vocabulary in
 // ir.mjs does not already cover. `print` is NOT one of them here: in

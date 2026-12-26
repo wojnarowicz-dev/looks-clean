@@ -88,6 +88,10 @@ const CASES = [
     'no neighbour does it the other way, so there is nothing to deviate from'],
   ['alone.js', 'a read with no neighbours at all',
     'an absence of evidence, not a finding'],
+  ['forwarded.js', 'handlers that pass the error on',
+    'a shorthand property and an if (error) branch that uses the error'],
+  ['snackbar.dart', 'a handler that shows the failure in a snack bar',
+    'showSnackBar is a trace even when the catch binds _'],
 ];
 for (const [file, what] of CASES) {
   const hits = clean.snap.findings.filter(f => f.file.endsWith(file));
@@ -105,6 +109,155 @@ check('the uniform layer is passed over for want of a convention',
 check('neither silence is left uncounted',
   /passed over for want of neighbours: \d/.test(clean.out) &&
   /every peer does it the same way[^\n]*: \d/.test(clean.out), '');
+
+// An `if (error)` branch that never mentions `error` is still a swallower.
+// Recognising the names in the condition as bindings must not treat the
+// condition itself as a use of the failure.
+{
+  const ignoringDir = path.join(TMP, 'ignoring');
+  fs.mkdirSync(ignoringDir, { recursive: true });
+  fs.writeFileSync(path.join(ignoringDir, 'notes.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  const ignoring = scan(ignoringDir);
+  const hit = ignoring && ignoring.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('notes.js') && f.line === 3);
+  check('an if (error) branch that ignores the error is still reported',
+    !!hit, hit ? hit.file + ':' + hit.line : 'no swallowed finding on line 3');
+}
+
+// A declaration, a Dart named-argument label, or an unrelated variable spelled
+// `error` is not a read of the failure. A real read of `result.error` is.
+{
+  const edgeDir = path.join(TMP, 'edges');
+  fs.mkdirSync(edgeDir, { recursive: true });
+
+  fs.writeFileSync(path.join(edgeDir, 'shadow.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    const error = 'x';\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  const shadow = scan(path.join(edgeDir));
+  const shadowHit = shadow && shadow.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('shadow.js') && f.line === 3);
+  check('an if (error) branch that only declares error is still reported',
+    !!shadowHit, shadowHit ? shadowHit.file + ':' + shadowHit.line : 'no swallowed finding on line 3');
+
+  fs.writeFileSync(path.join(edgeDir, 'label.dart'),
+    "Future<void> saveNote(String id) async {\n" +
+    "  final error = await supabase.from('notes').insert({'id': id});\n" +
+    "  if (error != null) {\n" +
+    "    show(error: 'oops');\n" +
+    "  }\n" +
+    "}\n");
+  const labelled = scan(edgeDir);
+  const labelHit = labelled && labelled.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('label.dart') && f.line === 3);
+  check('a Dart named-argument label is not a read of the error',
+    !!labelHit, labelHit ? labelHit.file + ':' + labelHit.line : 'no swallowed finding on line 3');
+
+  fs.writeFileSync(path.join(edgeDir, 'member-read.js'),
+    "async function saveNote(note) {\n" +
+    "  const result = await supabase.from('notes').insert(note);\n" +
+    "  if (result.error) {\n" +
+    "    return Response.json(result.error);\n" +
+    "  }\n" +
+    "  return Response.json(result);\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'member-ignore.js'),
+    "async function saveNote(note) {\n" +
+    "  const result = await supabase.from('notes').insert(note);\n" +
+    "  if (result.error) {\n" +
+    "    const x = error;\n" +
+    "  }\n" +
+    "}\n");
+  const members = scan(edgeDir);
+  const memberReadHits = members ? members.snap.findings.filter(f =>
+    f.file.endsWith('member-read.js')) : [];
+  check('an if (result.error) branch that returns result.error is clean',
+    members && memberReadHits.length === 0,
+    memberReadHits.length ? memberReadHits.map(h => h.rule + ':' + h.line).join(', ') : '');
+  const memberIgnoreHit = members && members.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('member-ignore.js') && f.line === 3);
+  check('an if (result.error) branch that only mentions error is still reported',
+    !!memberIgnoreHit,
+    memberIgnoreHit ? memberIgnoreHit.file + ':' + memberIgnoreHit.line : 'no swallowed finding on line 3');
+
+  fs.writeFileSync(path.join(edgeDir, 'array-pattern.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    const [error] = xs;\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'renamed-pattern.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    const { code: error } = other;\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'lambda.java'),
+    "import java.nio.file.Files;\n" +
+    "import java.nio.file.Path;\n" +
+    "class Save {\n" +
+    "  void saveNote(Path file) throws Exception {\n" +
+    "    String error = Files.readString(file);\n" +
+    "    if (error != null) {\n" +
+    "      Runnable r = error -> close();\n" +
+    "    }\n" +
+    "  }\n" +
+    "  void close() {}\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'dart-store.dart'),
+    "Future<void> saveNote(String id) async {\n" +
+    "  final error = await supabase.from('notes').insert({'id': id});\n" +
+    "  if (error != null) {\n" +
+    "    final x = 1, saved = error;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'family.js'),
+    "async function saveNote(note) {\n" +
+    "  const result = await supabase.from('notes').insert(note);\n" +
+    "  const results = await fetch('/tmp');\n" +
+    "  if (result.error) {\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  const more = scan(edgeDir);
+  const arrayHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('array-pattern.js') && f.line === 3);
+  check('an if (error) branch that only binds [error] is still reported',
+    !!arrayHit, arrayHit ? arrayHit.file + ':' + arrayHit.line : 'no swallowed finding on line 3');
+  const renameHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('renamed-pattern.js') && f.line === 3);
+  check('an if (error) branch that only binds { code: error } is still reported',
+    !!renameHit, renameHit ? renameHit.file + ':' + renameHit.line : 'no swallowed finding on line 3');
+  const lambdaHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('lambda.java') && f.line === 6);
+  check('a Java lambda parameter named error is not a read of the failure',
+    !!lambdaHit, lambdaHit ? lambdaHit.file + ':' + lambdaHit.line : 'no swallowed finding on line 6');
+  const dartStoreHits = more ? more.snap.findings.filter(f =>
+    f.file.endsWith('dart-store.dart')) : [];
+  check('a Dart initializer that stores the error is a use of the failure',
+    more && dartStoreHits.length === 0,
+    dartStoreHits.length ? dartStoreHits.map(h => h.rule + ':' + h.line).join(', ') : '');
+  const familyHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('family.js') && f.line === 4);
+  check('if (result.error) stays with the read that introduced result',
+    !!(familyHit && familyHit.meta && familyHit.meta.family === 'supabase'),
+    familyHit ? familyHit.file + ':' + familyHit.line + ' family ' + familyHit.meta.family
+      : 'no swallowed finding on line 4');
+}
 
 // ---------------------------------------------------------------- the controls
 //
