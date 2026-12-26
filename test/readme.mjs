@@ -806,7 +806,7 @@ for (const [refFile, lang] of REFERENCES) {
 // `test/known-answers.mjs`, where naming the material IS the point, and nowhere
 // else.
 {
-  const PRIVATE = /VideoAnalyzerProWeb|vap-account|vap-site|opinions-vap|i18n-vap|dream[_-]analyzer/i;
+  const PRIVATE = /VideoAnalyzerProWeb|vap-account|vap-site|opinions-vap|i18n-vap/i;
   const ISOLATED = /@gmail\.com/i;
   for (const [file] of PAGES) {
     check(file + ' names no private repository', !PRIVATE.test(text[file]),

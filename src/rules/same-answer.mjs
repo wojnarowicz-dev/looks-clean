@@ -3,9 +3,9 @@
 // THE STRICTEST OF THE FOUR, and the only one where the defect is PROVED inside
 // a single function before any neighbour is consulted:
 //
-//     async function loadDreams() {
+//     async function loadNotes() {
 //       try {
-//         const { data, error } = await sb.from('dreams').select();
+//         const { data, error } = await sb.from('notes').select();
 //         if (error) return [];        // <- failure
 //         return data ?? [];           // <- no rows
 //       } catch { return []; }         // <- failure

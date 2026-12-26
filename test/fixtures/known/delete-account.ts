@@ -1,5 +1,5 @@
-// KNOWN ANSWER 3, RECONSTRUCTED — dream_analyzer,
-// supabase/functions/delete-account/index.ts.
+// KNOWN ANSWER 3, RECONSTRUCTED — an account deletion endpoint,
+// written as a serverless function.
 //
 // This is NOT a live check and the suite says so. The defect never reached a
 // commit of its own: it was found and fixed inside the commit that introduced
@@ -22,8 +22,8 @@
 
 declare const supabase: any;
 declare function jsonResponse(body: unknown, status: number): Response;
-declare function extractDreamImagePath(url: string): string | null;
-const BUCKET = 'dream-images';
+declare function extractNoteImagePath(url: string): string | null;
+const BUCKET = 'note-images';
 
 export async function deleteAccount(userId: string): Promise<Response> {
   const { data: codeRow, error: codeError } = await supabase
@@ -40,19 +40,19 @@ export async function deleteAccount(userId: string): Promise<Response> {
   // THE DEFECT. A failed read leaves storagePaths empty, which is exactly what
   // a user with no images leaves it as. Step 2 below then deletes nothing, and
   // says nothing, and the request goes on to report success.
-  const { data: dreamRows, error: dreamsSelectError } = await supabase
-    .from('dreams')
+  const { data: noteRows, error: notesSelectError } = await supabase
+    .from('notes')
     .select('image_url')
     .eq('user_id', userId);
 
   let storagePaths: string[] = [];
-  if (dreamsSelectError) {
+  if (notesSelectError) {
     storagePaths = [];
   } else {
-    storagePaths = (dreamRows ?? [])
+    storagePaths = (noteRows ?? [])
       .map((row: any) => row.image_url as string | null)
       .filter((url: unknown): url is string => typeof url === 'string' && url.trim() !== '')
-      .map(extractDreamImagePath)
+      .map(extractNoteImagePath)
       .filter((p: unknown): p is string => typeof p === 'string' && p.trim() !== '');
   }
 
@@ -64,7 +64,7 @@ export async function deleteAccount(userId: string): Promise<Response> {
     }
   }
 
-  const { error: rowsError } = await supabase.from('dreams').delete().eq('user_id', userId);
+  const { error: rowsError } = await supabase.from('notes').delete().eq('user_id', userId);
   if (rowsError) {
     console.error('DELETE FAILED removing rows', JSON.stringify(rowsError));
     return jsonResponse({ error: 'DELETE_FAILED' }, 500);

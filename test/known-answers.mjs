@@ -222,7 +222,7 @@ const ANSWERS = [
   {
     id: 3,
     name: 'storagePaths = [] on a failed select',
-    source: 'dream_analyzer — supabase/functions/delete-account/index.ts',
+    source: 'an account deletion endpoint, rebuilt as a fixture',
     cost: 'a failed read left the path list empty, the next step deleted nothing, ' +
       'and the files stayed in the bucket after the account was gone',
     // RECONSTRUCTED, and the suite says so rather than implying a live check.

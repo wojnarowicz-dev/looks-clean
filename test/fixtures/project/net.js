@@ -10,7 +10,7 @@
 // same layer.
 
 async function saveOrder(url, body) {
-  const res = await fetch(url + '/dream', {
+  const res = await fetch(url + '/note', {
     method: 'POST',
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
