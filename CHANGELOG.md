@@ -10,6 +10,11 @@ notes that used to sit at the top of the README.
   that uses the error, and a Dart handler that calls `showSnackBar` are no
   longer reported as swallowed. An `if (error)` branch that ignores the error
   is still reported.
+* **A declaration, a Dart named-argument label, and an unrelated variable
+  spelled `error` are not reads of the failure.** `if (error) { const error = 'x'; }`
+  and `if (error != null) { show(error: 'oops'); }` are still reported.
+  `if (result.error) { return Response.json(result.error); }` is a use of the
+  failure; `if (result.error) { const x = error; }` is not.
 
 ## 0.6.0 — 2026-12-20
 
