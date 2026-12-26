@@ -189,6 +189,74 @@ check('neither silence is left uncounted',
   check('an if (result.error) branch that only mentions error is still reported',
     !!memberIgnoreHit,
     memberIgnoreHit ? memberIgnoreHit.file + ':' + memberIgnoreHit.line : 'no swallowed finding on line 3');
+
+  fs.writeFileSync(path.join(edgeDir, 'array-pattern.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    const [error] = xs;\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'renamed-pattern.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    const { code: error } = other;\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'lambda.java'),
+    "import java.nio.file.Files;\n" +
+    "import java.nio.file.Path;\n" +
+    "class Save {\n" +
+    "  void saveNote(Path file) throws Exception {\n" +
+    "    String error = Files.readString(file);\n" +
+    "    if (error != null) {\n" +
+    "      Runnable r = error -> close();\n" +
+    "    }\n" +
+    "  }\n" +
+    "  void close() {}\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'dart-store.dart'),
+    "Future<void> saveNote(String id) async {\n" +
+    "  final error = await supabase.from('notes').insert({'id': id});\n" +
+    "  if (error != null) {\n" +
+    "    final x = 1, saved = error;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(edgeDir, 'family.js'),
+    "async function saveNote(note) {\n" +
+    "  const result = await supabase.from('notes').insert(note);\n" +
+    "  const results = await fetch('/tmp');\n" +
+    "  if (result.error) {\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  const more = scan(edgeDir);
+  const arrayHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('array-pattern.js') && f.line === 3);
+  check('an if (error) branch that only binds [error] is still reported',
+    !!arrayHit, arrayHit ? arrayHit.file + ':' + arrayHit.line : 'no swallowed finding on line 3');
+  const renameHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('renamed-pattern.js') && f.line === 3);
+  check('an if (error) branch that only binds { code: error } is still reported',
+    !!renameHit, renameHit ? renameHit.file + ':' + renameHit.line : 'no swallowed finding on line 3');
+  const lambdaHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('lambda.java') && f.line === 6);
+  check('a Java lambda parameter named error is not a read of the failure',
+    !!lambdaHit, lambdaHit ? lambdaHit.file + ':' + lambdaHit.line : 'no swallowed finding on line 6');
+  const dartStoreHits = more ? more.snap.findings.filter(f =>
+    f.file.endsWith('dart-store.dart')) : [];
+  check('a Dart initializer that stores the error is a use of the failure',
+    more && dartStoreHits.length === 0,
+    dartStoreHits.length ? dartStoreHits.map(h => h.rule + ':' + h.line).join(', ') : '');
+  const familyHit = more && more.snap.findings.find(f =>
+    f.rule === 'swallowed' && f.file.endsWith('family.js') && f.line === 4);
+  check('if (result.error) stays with the read that introduced result',
+    !!(familyHit && familyHit.meta && familyHit.meta.family === 'supabase'),
+    familyHit ? familyHit.file + ':' + familyHit.line + ' family ' + familyHit.meta.family
+      : 'no swallowed finding on line 4');
 }
 
 // ---------------------------------------------------------------- the controls

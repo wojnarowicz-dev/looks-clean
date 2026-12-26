@@ -62,7 +62,11 @@ const PARAM_PARENT_TYPES = new Set([
   'formal_parameters', 'formal_parameter', 'formal_parameter_list',
   'required_parameter', 'optional_parameter',
   'catch_parameters', 'catch_formal_parameter',
+  'inferred_parameters',
 ]);
+
+const PATTERN_TYPES = new Set(['array_pattern', 'object_pattern', 'rest_pattern']);
+const PATTERN_DEFAULT_TYPES = new Set(['assignment_pattern', 'object_assignment_pattern']);
 
 /** `result?.error` and `result.error` are the same read. */
 function memberAccessPath(node) {
@@ -90,33 +94,82 @@ function isMemberPropertyName(node) {
   return false;
 }
 
+function containsNode(outer, inner) {
+  return !!(outer && inner &&
+    inner.startIndex >= outer.startIndex && inner.endIndex <= outer.endIndex);
+}
+
 /**
  * A name written as a declaration, a parameter, a label or an object key is
  * not a read of the failure. `const error = 'x'` and `show(error: 'oops')`
  * spell the same identifier a use would, and counting them hid swallowers.
+ * A default value is a read: `function f(x = error)` uses the failure.
  */
 function isNonReadBindingSite(node) {
   if (node.type === 'property_identifier') return true;
-  const p = node.parent;
-  if (!p) return false;
-  if (p.type === 'label') return true;
-  if (PARAM_PARENT_TYPES.has(p.type)) return true;
-  if (p.type === 'catch_clause') {
-    const param = p.childForFieldName('parameter');
-    if (param && param.id === node.id) return true;
+  let n = node;
+  while (n.parent) {
+    const p = n.parent;
+    if (p.type === 'label') return true;
+    if (PARAM_PARENT_TYPES.has(p.type)) {
+      const value = p.childForFieldName && p.childForFieldName('value');
+      if (value && containsNode(value, node)) return false;
+      return true;
+    }
+    // Dart writes `[x = error]` with the default as a sibling identifier,
+    // not as a `value` field of the parameter.
+    if (p.type === 'optional_formal_parameters')
+      return !(n.type === 'identifier' && n.parent === p);
+    if (p.type === 'catch_clause') {
+      const param = p.childForFieldName('parameter');
+      if (param && param.id === node.id) return true;
+    }
+    if (p.type === 'arrow_function') {
+      const param = p.childForFieldName('parameter');
+      if (param && param.id === node.id) return true;
+    }
+    if (p.type === 'lambda_expression') {
+      const params = p.childForFieldName('parameters');
+      if (params && (params.id === node.id || containsNode(params, node))) return true;
+    }
+    if (PATTERN_DEFAULT_TYPES.has(p.type)) {
+      const right = p.childForFieldName('right');
+      if (right && containsNode(right, node)) return false;
+      n = p;
+      continue;
+    }
+    if (p.type === 'pair_pattern') {
+      n = p;
+      continue;
+    }
+    if (PATTERN_TYPES.has(p.type)) return true;
+    if (p.type === 'for_in_statement') {
+      const left = p.childForFieldName('left');
+      return !!(left && (left.id === node.id || containsNode(left, node)));
+    }
+    // `final saved = error, other = 1` — the first named child is the
+    // declared name; later children are the initializer and are reads.
+    if (p.type === 'initialized_identifier') {
+      const declared = p.namedChild(0);
+      return !!(declared && declared.id === node.id);
+    }
+    if (p.childForFieldName) {
+      const name = p.childForFieldName('name');
+      if (name && name.id === node.id) return true;
+      const key = p.childForFieldName('key');
+      if (key && key.id === node.id) return true;
+    }
+    return false;
   }
-  if (p.type === 'arrow_function') {
-    const param = p.childForFieldName('parameter');
-    if (param && param.id === node.id) return true;
-  }
-  if (p.childForFieldName) {
-    const name = p.childForFieldName('name');
-    if (name && name.id === node.id) return true;
-    const key = p.childForFieldName('key');
-    if (key && key.id === node.id) return true;
-  }
-  if (p.type === 'initialized_identifier') return true;
   return false;
+}
+
+/** True when `stmt` names `name` as its own identifier, not as a substring. */
+function sourceMentionsName(stmt, name) {
+  if (!name) return false;
+  const hay = stmt.replace(/\?\./g, '.');
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?:^|[^\\w$])' + escaped + '(?:$|[^\\w$])').test(hay);
 }
 
 /** The names an `if` condition tests for failure, or null when it tests nothing of the sort. */
@@ -600,11 +653,13 @@ export function analyse(tree, file, off = 0, syn) {
         h.errorNames.some(nm => {
           if (nm === '<not ok>') return false;
           const stmt = sourceBetween(r.stmtStart, r.stmtEnd);
-          if (stmt.includes(nm)) return true;
+          if (sourceMentionsName(stmt, nm)) return true;
           // `const result = await read(); if (result.error)` — the read
           // introduced `result`, not the property spelling `result.error`.
-          const rootName = nm.split('.')[0];
-          return rootName !== nm && stmt.includes(rootName);
+          // The root must be a whole identifier: `results` is not `result`,
+          // and an empty root from a path that starts with `.` matches nothing.
+          const rootName = nm.includes('.') ? nm.split('.')[0] : '';
+          return sourceMentionsName(stmt, rootName);
         }));
       candidates = candidates.slice(-1);
     }

@@ -14,7 +14,12 @@ notes that used to sit at the top of the README.
   spelled `error` are not reads of the failure.** `if (error) { const error = 'x'; }`
   and `if (error != null) { show(error: 'oops'); }` are still reported.
   `if (result.error) { return Response.json(result.error); }` is a use of the
-  failure; `if (result.error) { const x = error; }` is not.
+  failure; `if (result.error) { const x = error; }` is not. Pattern bindings
+  such as `const [error] = xs` and `const { code: error } = other`, and a Java
+  lambda parameter named `error`, are declarations too. A Dart initializer
+  such as `final x = 1, saved = error` is a read. The read that introduced
+  `result` is matched as a whole name, so a later `results` does not take
+  the handler.
 
 ## 0.6.0 — 2026-12-20
 
