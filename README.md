@@ -76,7 +76,8 @@ jobs:
           category: looks-clean
 ```
 
-Alternatively, run the CLI with npx:
+<details>
+<summary>Alternative: run the CLI with npx</summary>
 
 ```yaml
 name: looks-clean
@@ -93,6 +94,8 @@ jobs:
           node-version: 22
       - run: npx looks-clean scan .
 ```
+
+</details>
 
 ```bash
 npx looks-clean scan src --format sarif
@@ -123,8 +126,7 @@ npx looks-clean scan src --format sarif
 ## Reference
 
 Rules, neighbour layers, muting, precision measurements, exit codes, and the
-test suite: [docs/reference.md](docs/reference.md) ·
-[docs/reference.pl.md](docs/reference.pl.md).
+test suite: [docs/reference.md](docs/reference.md).
 
 Related MIT tools: [odd-one-out](https://github.com/wojnarowicz-dev/odd-one-out),
 [said-vs-done](https://github.com/wojnarowicz-dev/said-vs-done),
