@@ -603,6 +603,53 @@ console.log('looks-clean — SARIF 2.1.0 tests');
 }
 
 {
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  const start = action.indexOf('        FINDINGS_COUNT=');
+  const end = action.indexOf('        echo "findings_count=$FINDINGS_COUNT"');
+  assert.ok(start >= 0 && end > start, 'action.yml must compute FINDINGS_COUNT before publishing it');
+  const countBlock = action.slice(start, end);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-count-fallback-'));
+  const emptySarif = path.join(tmpDir, 'empty.sarif');
+  const jsonOut = path.join(tmpDir, 'out.json');
+  const githubOut = path.join(tmpDir, 'out.github');
+  fs.writeFileSync(emptySarif, '', 'utf8');
+
+  const jsonScan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'json',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(jsonScan.status === 0 || jsonScan.status === 1, jsonScan.stderr);
+  fs.writeFileSync(jsonOut, jsonScan.stdout, 'utf8');
+  const jsonFindings = JSON.parse(jsonScan.stdout).findings.length;
+  assert.ok(jsonFindings > 0, 'fixture project must produce findings for the count fallback');
+
+  const githubScan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'github',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(githubScan.status === 0 || githubScan.status === 1, githubScan.stderr);
+  fs.writeFileSync(githubOut, githubScan.stdout, 'utf8');
+
+  const countWith = (format, outFile) => spawnSync('bash', ['-lc',
+    'SARIF_PATH="$1"; OUT_FILE="$2"; INPUT_FORMAT="$3";\n' + countBlock +
+    '\nprintf \'%s\' "$FINDINGS_COUNT"',
+    'count', emptySarif, outFile, format,
+  ], { encoding: 'utf8' });
+
+  const jsonCount = countWith('json', jsonOut);
+  assert.equal(jsonCount.status, 0, jsonCount.stderr);
+  assert.equal(jsonCount.stdout, String(jsonFindings),
+    'unreadable SARIF must not zero json findings-count, got ' + JSON.stringify(jsonCount.stdout));
+
+  const githubCount = countWith('github', githubOut);
+  assert.equal(githubCount.status, 0, githubCount.stderr);
+  assert.equal(githubCount.stdout, String(jsonFindings),
+    'unreadable SARIF must not zero github findings-count, got ' + JSON.stringify(githubCount.stdout));
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  unreadable SARIF falls back to json and github findings counts');
+}
+
+{
   const helper = path.join(ROOT, 'bin', 'action-summary.mjs');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-action-fail-'));
   const emptyDir = path.join(tmpDir, 'empty');

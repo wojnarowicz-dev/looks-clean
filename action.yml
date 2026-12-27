@@ -117,15 +117,19 @@ runs:
           node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --exit-code 2
         fi
 
-        FINDINGS_COUNT=0
+        FINDINGS_COUNT=
+        # An empty sarif-file still creates SARIF_PATH with mktemp. A failed
+        # write can leave that file empty or partial, so parse success decides
+        # whether the count comes from SARIF or from json/github stdout.
         if [ -f "$SARIF_PATH" ]; then
-          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$SARIF_PATH" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "json" ]; then
-          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "github" ]; then
-          FINDINGS_COUNT=$(grep -c '^::warning \|^::error file=' "$OUT_FILE" 2>/dev/null || true)
-          FINDINGS_COUNT=${FINDINGS_COUNT:-0}
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if (!d.runs || !d.runs[0] || !Array.isArray(d.runs[0].results)) process.exit(1); console.log(d.runs[0].results.length);" "$SARIF_PATH" 2>/dev/null) || FINDINGS_COUNT=
         fi
+        if [ -z "$FINDINGS_COUNT" ] && [ "$INPUT_FORMAT" = "json" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
+        elif [ -z "$FINDINGS_COUNT" ] && [ "$INPUT_FORMAT" = "github" ]; then
+          FINDINGS_COUNT=$(grep -c '^::warning \|^::error file=' "$OUT_FILE" 2>/dev/null || true)
+        fi
+        FINDINGS_COUNT=${FINDINGS_COUNT:-0}
 
         echo "findings_count=$FINDINGS_COUNT" >> "$GITHUB_OUTPUT"
         echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
