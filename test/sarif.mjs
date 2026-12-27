@@ -543,6 +543,10 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     'action must publish sarif_ready from the scan step');
   assert.match(action, /SARIF_READY=true/,
     'action must set sarif_ready only after a successful look');
+  assert.match(action, /Array\.isArray\(d\?\.runs\?\.\[0\]\?\.results\)/,
+    'action must require parseable SARIF results before treating the report as ready');
+  assert.match(action, /\[ -n "\$INPUT_SARIF_FILE" \] && \[ "\$SARIF_READABLE" = true \]/,
+    'sarif_ready must require a named file whose SARIF parses');
   assert.match(action, /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*&&\s*steps\.scan\.outputs\.sarif_ready\s*==\s*'true'\s*\}\}/,
     'upload-sarif must require a fresh SARIF from exit 0 or 1');
   assert.equal(/id: sarif-ready/.test(action), false,
@@ -925,10 +929,57 @@ function writeActionSample() {
   });
   assert.ok(run.r.status === 0 || run.r.status === 1, run.r.stderr + run.r.stdout);
   assert.equal(fs.existsSync(sarifPath), true, 'a user-named sarif-file must be kept');
+  assert.equal(readActionOutput(run.outputFile, 'sarif_ready'), 'true',
+    'a valid named SARIF file must set sarif_ready=true');
   fs.rmSync(run.tmp, { recursive: true, force: true });
   fs.rmSync(named, { recursive: true, force: true });
   fs.rmSync(sample, { recursive: true, force: true });
   console.log('  PASS  a user-named sarif-file is not deleted after the step');
+}
+
+{
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  const startReady = action.indexOf('        SARIF_READY=false');
+  const startReadable = action.indexOf('        SARIF_READABLE=false');
+  const start = [startReady, startReadable].filter((i) => i >= 0).sort((a, b) => a - b)[0];
+  const end = action.indexOf('        if [ "$INPUT_ANNOTATIONS"');
+  assert.ok(start >= 0 && end > start, 'action.yml must decide sarif_ready before annotations');
+  const readyBlock = action.slice(start, end);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-sarif-ready-'));
+  const emptySarif = path.join(tmpDir, 'empty.sarif');
+  const truncatedSarif = path.join(tmpDir, 'truncated.sarif');
+  const validSarif = path.join(tmpDir, 'valid.sarif');
+  fs.writeFileSync(emptySarif, '', 'utf8');
+  fs.writeFileSync(truncatedSarif, '{"runs":[', 'utf8');
+  fs.writeFileSync(validSarif, JSON.stringify({
+    version: '2.1.0',
+    runs: [{ results: [] }],
+  }), 'utf8');
+
+  const readyWith = (sarifPath) => spawnSync('bash', ['-lc',
+    'EXIT_CODE=1; INPUT_SARIF_FILE="$1"; SARIF_PATH="$1";\n' + readyBlock +
+    '\nprintf \'%s\' "$SARIF_READY"',
+    'ready', sarifPath,
+  ], { encoding: 'utf8' });
+
+  const emptyReady = readyWith(emptySarif);
+  assert.equal(emptyReady.status, 0, emptyReady.stderr);
+  assert.equal(emptyReady.stdout, 'false',
+    'empty named SARIF must set sarif_ready=false, got ' + JSON.stringify(emptyReady.stdout));
+
+  const truncatedReady = readyWith(truncatedSarif);
+  assert.equal(truncatedReady.status, 0, truncatedReady.stderr);
+  assert.equal(truncatedReady.stdout, 'false',
+    'truncated named SARIF must set sarif_ready=false, got ' + JSON.stringify(truncatedReady.stdout));
+
+  const validReady = readyWith(validSarif);
+  assert.equal(validReady.status, 0, validReady.stderr);
+  assert.equal(validReady.stdout, 'true',
+    'valid named SARIF must set sarif_ready=true, got ' + JSON.stringify(validReady.stdout));
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  empty or truncated named SARIF leaves sarif_ready false');
 }
 
 // 13. format json stdout stays parseable JSON

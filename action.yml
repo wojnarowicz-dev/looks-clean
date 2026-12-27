@@ -98,16 +98,18 @@ runs:
           done < "$OUT_FILE"
         fi
 
-        SARIF_READY=false
-        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
-          SARIF_READY=true
-        fi
-
         SARIF_READABLE=false
         if [ -f "$SARIF_PATH" ]; then
-          if node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if (!d.runs || !d.runs[0] || !Array.isArray(d.runs[0].results)) process.exit(1);" "$SARIF_PATH" 2>/dev/null; then
+          if node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if (!Array.isArray(d?.runs?.[0]?.results)) process.exit(1);" "$SARIF_PATH" 2>/dev/null; then
             SARIF_READABLE=true
           fi
+        fi
+
+        # Upload only a named, parseable SARIF. Existence alone is not enough:
+        # an empty or truncated write would make upload-sarif fail.
+        SARIF_READY=false
+        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ -n "$INPUT_SARIF_FILE" ] && [ "$SARIF_READABLE" = true ]; then
+          SARIF_READY=true
         fi
 
         if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ]; then

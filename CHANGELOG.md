@@ -11,6 +11,9 @@ notes that used to sit at the top of the README.
   SARIF report, and that temporary file is removed when the step ends. A
   user-named `sarif-file` is kept. `format: json` prints JSON only: annotations
   and the human summary stay off stdout, while the job summary is still written.
+  `sarif-ready` is true only when that named file parses as SARIF with a
+  `runs[0].results` array, so `upload-sarif: true` does not try to upload an
+  empty or truncated report.
 * **SARIF `helpUri` values point at per-rule anchors in the reference.**
   `docs/reference.md` carries `rule-swallowed`, `rule-default-on-error`,
   `rule-no-timeout`, and `rule-same-answer`.
