@@ -176,28 +176,46 @@ const ERROR_IDENT = '(?:[\\w$]+\\.)*(?:err|error|exception|failure|failed)';
 
 /**
  * True when the `if` takes the success path and therefore drops the error:
- * `if (!error)`, `if (ready && !error)`, `if (error == null)`.
- * `if (!error.ok)`, `if (!(error == null))`, and `if (!res.ok)` are failure
- * tests and are not this shape.
+ * `if (!error)`, `if (!(error))`, `if (ready && !error)`, `if (error == null)`,
+ * `if (ready && (error == null))`, `if (!(error != null))`.
+ * `if (!error.ok)`, `if (!error?.ok)`, `if (!error['ok'])`,
+ * `if (!(error == null))`, and `if (!res.ok)` are failure tests and are not
+ * this shape.
  */
 function conditionDropsError(cond) {
   if (!cond) return false;
   const text = normaliseText(unparenthesise(cond.text));
-  if (new RegExp('!\\s*\\(\\s*' + ERROR_IDENT + '\\s*===?\\s*(?:null|undefined|false)\\s*\\)', 'i').test(text))
+  const absent = '(?:null|undefined|false)';
+  const bound = '(?:^|&&|\\|\\||\\()';
+  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b===?' + absent + '\\)?', 'i').test(text))
     return false;
-  if (new RegExp('!\\s*\\(\\s*(?:null|undefined|false)\\s*===?\\s*' + ERROR_IDENT + '\\s*\\)', 'i').test(text))
+  if (new RegExp('!\\(?' + absent + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
     return false;
-  if (new RegExp('(?:^|&&|\\|\\||\\()\\s*!\\s*' + ERROR_IDENT + '(?!\\s*\\.)\\b', 'i').test(text))
+  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b!==?' + absent + '\\)?', 'i').test(text))
     return true;
-  if (new RegExp('(?:^|&&|\\|\\|)\\s*' + ERROR_IDENT + '\\s*===?\\s*(?:null|undefined|false)\\b', 'i').test(text))
+  if (new RegExp('!\\(?' + absent + '!==?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
     return true;
-  if (new RegExp('(?:^|&&|\\|\\|)\\s*(?:null|undefined|false)\\s*===?\\s*' + ERROR_IDENT + '\\b', 'i').test(text))
+  if (new RegExp(bound + '!\\(?' + ERROR_IDENT + '\\b\\)?(?!\\.|\\?\\.|\\[)', 'i').test(text))
+    return true;
+  if (new RegExp(bound + '\\(?' + ERROR_IDENT + '\\b===?' + absent + '\\)?', 'i').test(text))
+    return true;
+  if (new RegExp(bound + '\\(?' + absent + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
     return true;
   return false;
 }
 
+function responseCallee(callee) {
+  let text = String(callee || '').replace(/\?\./g, '.').replace(/!/g, '');
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/\([^()]*\)/g, '');
+  } while (text !== prev);
+  return text;
+}
+
 function isHttpResponseCall(callee) {
-  const text = String(callee || '');
+  const text = responseCallee(callee);
   const tail = text.split('.').pop();
   if (/^(redirect|redirectTo)$/i.test(tail)) return true;
   if (!/^(json|send|sendStatus)$/i.test(tail)) return false;

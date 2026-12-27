@@ -252,6 +252,76 @@ check('neither silence is left uncounted',
     "    return null;\n" +
     "  }\n" +
     "}\n");
+  fs.writeFileSync(path.join(branchDir, 'negated-inequality.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error != null)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'optional-ok.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error && !error?.ok) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'bracket-ok.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error && !error['ok']) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'paren-null-and.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (ready && (error == null)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'paren-null-left.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if ((error == null) && ready) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nested-status.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res.status(Number(code)).json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'optional-status.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res?.status(500).json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'optional-json.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res?.json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nonnull-json.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res!.json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'paren-negation.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
 
   const branches = scan(branchDir);
   const branchFindings = branches ? branches.snap.findings : [];
@@ -305,6 +375,36 @@ check('neither silence is left uncounted',
   check('an if (!(error == null)) branch that returns null is not flagged as swallowed',
     !!branches && !swallowedIn('error-present.js'),
     swallowedIn('error-present.js') ? 'flagged error-present.js' : '');
+  check('an if (!(error != null)) success branch that returns is still reported',
+    !!branches && swallowedIn('negated-inequality.js'),
+    swallowedIn('negated-inequality.js') ? 'negated-inequality.js' : 'missed negated-inequality.js');
+  check('an if (error && !error?.ok) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('optional-ok.js'),
+    swallowedIn('optional-ok.js') ? 'flagged optional-ok.js' : '');
+  check('an if (error && !error[\'ok\']) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('bracket-ok.js'),
+    swallowedIn('bracket-ok.js') ? 'flagged bracket-ok.js' : '');
+  check('an if (ready && (error == null)) success branch that returns is still reported',
+    !!branches && swallowedIn('paren-null-and.js'),
+    swallowedIn('paren-null-and.js') ? 'paren-null-and.js' : 'missed paren-null-and.js');
+  check('an if ((error == null) && ready) success branch that returns is still reported',
+    !!branches && swallowedIn('paren-null-left.js'),
+    swallowedIn('paren-null-left.js') ? 'paren-null-left.js' : 'missed paren-null-left.js');
+  check('an if (error) branch that writes res.status(Number(code)).json is not flagged as swallowed',
+    !!branches && !swallowedIn('nested-status.js'),
+    swallowedIn('nested-status.js') ? 'flagged nested-status.js' : '');
+  check('an if (error) branch that writes res?.status(500).json is not flagged as swallowed',
+    !!branches && !swallowedIn('optional-status.js'),
+    swallowedIn('optional-status.js') ? 'flagged optional-status.js' : '');
+  check('an if (error) branch that writes res?.json is not flagged as swallowed',
+    !!branches && !swallowedIn('optional-json.js'),
+    swallowedIn('optional-json.js') ? 'flagged optional-json.js' : '');
+  check('an if (error) branch that writes res!.json is not flagged as swallowed',
+    !!branches && !swallowedIn('nonnull-json.js'),
+    swallowedIn('nonnull-json.js') ? 'flagged nonnull-json.js' : '');
+  check('an if (!(error)) success branch that returns is still reported',
+    !!branches && swallowedIn('paren-negation.js'),
+    swallowedIn('paren-negation.js') ? 'paren-negation.js' : 'missed paren-negation.js');
 }
 
 // A declaration, a Dart named-argument label, or an unrelated variable spelled
