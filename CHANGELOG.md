@@ -5,6 +5,10 @@ notes that used to sit at the top of the README.
 
 ## Unreleased
 
+* **`no-timeout` does not report test, conformance, or benchmark files.** A
+  missing deadline in those files is usually the case under measurement, not a
+  production neighbour that forgot the convention. The same unguarded `fetch`
+  in production source is still reported.
 * **`swallowed` recognises three more ways a handler uses the failure.** An
   error passed on as a shorthand property (`{ error }`), an `if (error)` branch
   that uses the error, and a Dart handler that calls `showSnackBar` are no
