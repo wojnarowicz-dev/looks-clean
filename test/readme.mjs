@@ -692,10 +692,12 @@ for (const [file] of PAGES) {
     broken.length ? broken.join(', ') : links.length + ' links');
 }
 
-// The two pages must point at each other. A translation nobody can reach from
-// the page they landed on is a translation nobody reads.
-check('the two pages link to each other',
-  text['README.md'].includes('(README.pl.md)') && text['README.pl.md'].includes('(README.md)'), '');
+// The Polish README still points at the English page. The English landing page
+// no longer carries a language switcher; the translation file stays in the repo.
+check('the Polish README links to the English README',
+  text['README.pl.md'].includes('(README.md)'), '');
+check('the English README does not link to the Polish README',
+  !text['README.md'].includes('(README.pl.md)'), '');
 check('the two reference pages link to each other',
   text['docs/reference.md'].includes('(reference.pl.md)') &&
   text['docs/reference.pl.md'].includes('(reference.md)'), '');

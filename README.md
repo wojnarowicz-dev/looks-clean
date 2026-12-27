@@ -10,7 +10,7 @@
 
 <sub>Claude Code plugin · MCP server · GitHub Action · Node 18+ · Linux and Windows</sub>
 
-[Quick start](#quick-start) · [GitHub Action](#github-action) · [Reference](docs/reference.md) · [Changelog](CHANGELOG.md) · [Polski](README.pl.md)
+[Quick start](#quick-start) · [GitHub Action](#github-action) · [Reference](docs/reference.md) · [Changelog](CHANGELOG.md)
 
 ![looks-clean catching .catch(() => []) and a swallowed error](https://raw.githubusercontent.com/wojnarowicz-dev/looks-clean/main/docs/demo.svg)
 
