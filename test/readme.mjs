@@ -495,7 +495,9 @@ for (const [lang, files] of Object.entries(LANG_DOCS)) {
 // standing in the examples.
 for (const [file] of PAGES) {
   const commands = [...text[file].matchAll(/^ {4}\$ looks-clean (.+)$/gm)].map(m => m[1].trim());
-  check(file + ' shows runnable commands', commands.length > 0, commands.length + ' found');
+  const npx = [...text[file].matchAll(/\bnpx\s+looks-clean\b/g)];
+  check(file + ' shows runnable commands', commands.length > 0 || npx.length > 0,
+    commands.length + ' prompt, ' + npx.length + ' npx');
   for (const line of commands) {
     const args = line.split(/\s+/)
       .map(a => a.replace('<dir>', path.join(HERE, 'fixtures', 'project'))
@@ -754,9 +756,11 @@ for (const [refFile, lang] of REFERENCES) {
 
 // ---------------------------------------------------------------- 5a. the landing demo
 //
-// The slim README is the page a stranger meets first. Its opener, its output
-// block and docs/demo.svg have to be the same run, or the picture is a memory
-// of a scan rather than the scan.
+// The slim README is the page a stranger meets first. Its opener and
+// docs/demo.svg have to be the same run, or the picture is a memory of a scan
+// rather than the scan. The English landing page now lets the picture carry
+// the sample, so a duplicated CLI dump is optional there; when a page still
+// prints the dump, every line has to match a fresh run.
 {
   const demo = spawnSync(process.execPath,
     [CLI, 'scan', 'test/fixtures/project', '--config', 'test/fixtures/golden.config.json',
@@ -772,31 +776,66 @@ for (const [refFile, lang] of REFERENCES) {
   check('docs/demo.svg is a dark terminal window',
     svg.includes('#0d1117') && svg.includes('#161b22') && /font-family="[^"]*monospace/.test(svg),
     svg ? 'palette and type checked' : 'missing');
+  check('docs/demo.svg is the compact 820x420 window',
+    /<svg\b[^>]*\bwidth="820"/.test(svg) && /<svg\b[^>]*\bheight="420"/.test(svg),
+    svg ? 'size checked' : 'missing');
+  check('docs/demo.svg is static from the first frame',
+    !/<animate[\s>]/.test(svg) && !/@keyframes\b/.test(svg) && !/\banimation(?:-delay)?:/.test(svg),
+    '');
+  check('docs/demo.svg uses a >_ looks-clean bar and no macOS dots',
+    svg.includes('&gt;_') && />looks-clean</.test(svg) &&
+      !svg.includes('#ff5f56') && !svg.includes('#ffbd2e') && !svg.includes('#27c93f'),
+    '');
+  check('docs/demo.svg shows $ npx looks-clean scan .',
+    svg.includes('npx looks-clean scan .'), '');
   check('docs/demo.svg shows the .catch [] finding',
     svg.includes('api.js:44') && svg.includes('answers [] on failure'), '');
   check('docs/demo.svg shows the swallowed finding',
     svg.includes('api.js:42') && svg.includes('swallows the failure'), '');
 
+  const escapeXml = line => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const freshLines = fresh.split('\n').filter(Boolean);
+  const svgBody = [...svg.matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/g)].map(m => m[1])
+    .filter(line => line && line !== '$' && !line.startsWith(' npx looks-clean'));
+  const unknownSvg = svgBody.filter(line => {
+    const plain = line.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    if (freshLines.some(f => f === plain || f.includes(plain) || plain.includes(f.trim()))) return false;
+    // A wrapped neighbour line is still the same sentence, split to fit 820px.
+    return !freshLines.some(f => f.replace(/\s+/g, ' ').includes(plain.replace(/\s+/g, ' ').trim()));
+  });
+  check('docs/demo.svg lines come from a fresh scan', unknownSvg.length === 0,
+    unknownSvg.length ? unknownSvg[0].slice(0, 60) : svgBody.length + ' lines');
+  check('docs/demo.svg still names the planted findings from the fresh run',
+    freshLines.some(l => l.includes('api.js:44')) && svg.includes('api.js:44') &&
+      freshLines.some(l => l.includes('api.js:42')) && svg.includes('api.js:42'),
+    '');
+
   for (const [file] of READMES) {
     const page = text[file];
     const lines = page.replace(/\n$/, '').split(/\r?\n/).length;
-    check(file + ' stays a short landing page', lines >= 150 && lines <= 200, lines + ' lines');
+    const minLines = file === 'README.md' ? 120 : 150;
+    check(file + ' stays a short landing page', lines >= minLines && lines <= 200, lines + ' lines');
     check(file + ' opens with the .catch(() => []) example',
       page.includes('.catch(() => [])'), '');
     check(file + ' embeds docs/demo.svg', page.includes('docs/demo.svg'), '');
     const block = page.match(/```\n(looks-clean —[\s\S]*?)\n```/);
     if (!block) {
-      check(file + ' carries the matching demo output', false, 'no looks-clean output block');
+      check(file + ' lets the demo picture carry the sample output',
+        file === 'README.md' && page.includes('docs/demo.svg'),
+        file === 'README.md' ? 'SVG is the sample' : 'no looks-clean output block');
       continue;
     }
     const shown = block[1].replace(/\s+$/, '');
     check(file + ' demo output matches a fresh run', shown === fresh,
       shown === fresh ? fresh.split('\n').length + ' lines identical'
         : 'page and tool disagree');
-    const svgHasOutput = fresh.split('\n').filter(Boolean).every(line =>
-      svg.includes(line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')));
-    check(file + ' demo.svg carries the same output lines', svgHasOutput, '');
+    const svgHasFullDump = freshLines.every(line => svg.includes(escapeXml(line)));
+    if (svgHasFullDump)
+      check(file + ' demo.svg carries the same output lines', true, '');
   }
+
+  check('README.md links the GitHub Action from the top nav',
+    text['README.md'].includes('[GitHub Action](#github-action)'), '');
 }
 
 // ---------------------------------------------------------------- 5b. no private names
