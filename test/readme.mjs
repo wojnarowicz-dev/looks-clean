@@ -794,15 +794,32 @@ for (const [refFile, lang] of REFERENCES) {
     svg.includes('api.js:42') && svg.includes('swallows the failure'), '');
 
   const escapeXml = line => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const collapse = s => s.replace(/\s+/g, ' ').trim();
   const freshLines = fresh.split('\n').filter(Boolean);
   const svgBody = [...svg.matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/g)].map(m => m[1])
-    .filter(line => line && line !== '$' && !line.startsWith(' npx looks-clean'));
-  const unknownSvg = svgBody.filter(line => {
-    const plain = line.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-    if (freshLines.some(f => f === plain || f.includes(plain) || plain.includes(f.trim()))) return false;
-    // A wrapped neighbour line is still the same sentence, split to fit 820px.
-    return !freshLines.some(f => f.replace(/\s+/g, ' ').includes(plain.replace(/\s+/g, ' ').trim()));
-  });
+    .filter(line => line && line !== '$' && !line.startsWith(' npx looks-clean'))
+    .map(line => line.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+  const freshSet = new Set(freshLines);
+  const wrapped = new Set();
+  // A wrap is allowed only when neighbouring picture lines rebuild neighbouring
+  // scan lines exactly. A substring, or a picture line that merely contains a
+  // short scan line such as "FIX", is not a match.
+  for (let i = 0; i < svgBody.length; i++) {
+    if (freshSet.has(svgBody[i])) continue;
+    for (const svgSpan of [2, 3]) {
+      for (let s = Math.max(0, i - svgSpan + 1); s <= i && s + svgSpan <= svgBody.length; s++) {
+        const pictured = collapse(svgBody.slice(s, s + svgSpan).join(' '));
+        for (let f = 0; f < freshLines.length; f++) {
+          for (const freshSpan of [2, 3]) {
+            if (f + freshSpan > freshLines.length) continue;
+            if (collapse(freshLines.slice(f, f + freshSpan).join(' ')) === pictured)
+              for (let k = s; k < s + svgSpan; k++) wrapped.add(k);
+          }
+        }
+      }
+    }
+  }
+  const unknownSvg = svgBody.filter((line, i) => !freshSet.has(line) && !wrapped.has(i));
   check('docs/demo.svg lines come from a fresh scan', unknownSvg.length === 0,
     unknownSvg.length ? unknownSvg[0].slice(0, 60) : svgBody.length + ' lines');
   check('docs/demo.svg still names the planted findings from the fresh run',
