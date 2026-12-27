@@ -33,6 +33,7 @@ export const STATEMENT_TYPES = new Set([
   'return_statement', 'if_statement', 'for_statement', 'for_in_statement',
   'while_statement', 'do_statement', 'throw_statement', 'switch_statement',
   'try_statement', 'labeled_statement', 'public_field_definition',
+  'break_statement', 'continue_statement',
 ]);
 
 /** The node types that spell a name, for reading an `if` condition. */

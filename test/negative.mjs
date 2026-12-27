@@ -329,6 +329,162 @@ check('neither silence is left uncounted',
       : '');
 }
 
+// An explicit fallback inside a catch block itself — returning a value,
+// assigning the same variable written in try, or continuing a loop — is not a
+// silent swallow. Bare return, writing an unrelated variable, empty catch with
+// a fallback after the block, .catch() callbacks, cleanup calls, and
+// default-on-error on ambiguous values must all keep firing.
+{
+  const fallbackDir = path.join(TMP, 'swallowed-fallback');
+  fs.mkdirSync(fallbackDir, { recursive: true });
+
+  fs.writeFileSync(path.join(fallbackDir, 'return-expr.js'),
+    "const fs = require('fs');\n" +
+    "function readSetting(p, fallback) {\n" +
+    "  try {\n" +
+    "    return JSON.parse(fs.readFileSync(p, 'utf8'));\n" +
+    "  } catch {\n" +
+    "    return fallback;\n" +
+    "  }\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'assign-try-var.js'),
+    "const fs = require('fs');\n" +
+    "function resolveHost(p, fallback) {\n" +
+    "  let resolved = null;\n" +
+    "  try {\n" +
+    "    resolved = fs.readFileSync(p, 'utf8').trim();\n" +
+    "  } catch {\n" +
+    "    resolved = fallback;\n" +
+    "  }\n" +
+    "  return resolved;\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'continue-loop.js'),
+    "const fs = require('fs');\n" +
+    "function firstReadable(paths) {\n" +
+    "  for (const p of paths) {\n" +
+    "    try {\n" +
+    "      return fs.readFileSync(p, 'utf8');\n" +
+    "    } catch {\n" +
+    "      continue;\n" +
+    "    }\n" +
+    "  }\n" +
+    "  return null;\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'bare-return.js'),
+    "const fs = require('fs');\n" +
+    "function loadOrStop(p, applyConfig) {\n" +
+    "  try {\n" +
+    "    applyConfig(fs.readFileSync(p, 'utf8'));\n" +
+    "  } catch {\n" +
+    "    return;\n" +
+    "  }\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'unrelated-assign.js'),
+    "const fs = require('fs');\n" +
+    "function readWithUnrelatedWrite(p) {\n" +
+    "  let resolved = null;\n" +
+    "  let touched = false;\n" +
+    "  try {\n" +
+    "    resolved = fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    touched = true;\n" +
+    "  }\n" +
+    "  return { resolved, touched };\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'empty-then-null.js'),
+    "const fs = require('fs');\n" +
+    "function readOptional(p) {\n" +
+    "  try {\n" +
+    "    return JSON.parse(fs.readFileSync(p, 'utf8'));\n" +
+    "  } catch {\n" +
+    "    /* ignore */\n" +
+    "  }\n" +
+    "  return null;\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'promise-catch.js'),
+    "function fetchItems(sb) {\n" +
+    "  return sb.rpc('items').catch(() => []);\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'cleanup-call.js'),
+    "const fs = require('fs');\n" +
+    "function readAndClose(p, handle) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    handle.close();\n" +
+    "  }\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'nested-catch-fallback.js'),
+    "const fs = require('fs');\n" +
+    "function readAndClose(p, handle, fallback) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    try {\n" +
+    "      handle.close();\n" +
+    "    } catch {\n" +
+    "      return fallback;\n" +
+    "    }\n" +
+    "  }\n" +
+    "}\n");
+
+  fs.writeFileSync(path.join(fallbackDir, 'default-on-error-guard.js'),
+    "const fs = require('fs');\n" +
+    "function readA(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { throw e; } }\n" +
+    "function readB(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { throw e; } }\n" +
+    "function readC(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { throw e; } }\n" +
+    "function readD(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return []; } }\n");
+
+  const fb = scan(fallbackDir);
+  const findings = fb ? fb.snap.findings : [];
+  const hasRule = (rule, file) => findings.some(f => f.rule === rule && f.file.endsWith(file));
+
+  check('catch with explicit return expression is not flagged as swallowed',
+    !!fb && !hasRule('swallowed', 'return-expr.js'),
+    hasRule('swallowed', 'return-expr.js') ? 'flagged return-expr.js' : '');
+  check('catch assigning the same variable written in try is not flagged as swallowed',
+    !!fb && !hasRule('swallowed', 'assign-try-var.js'),
+    hasRule('swallowed', 'assign-try-var.js') ? 'flagged assign-try-var.js' : '');
+  check('catch with continue is not flagged as swallowed',
+    !!fb && !hasRule('swallowed', 'continue-loop.js'),
+    hasRule('swallowed', 'continue-loop.js') ? 'flagged continue-loop.js' : '');
+
+  check('catch with bare return is still flagged as swallowed',
+    !!fb && hasRule('swallowed', 'bare-return.js'),
+    hasRule('swallowed', 'bare-return.js') ? 'bare-return.js' : 'missed bare-return.js');
+  check('catch assigning an unrelated variable is still flagged as swallowed',
+    !!fb && hasRule('swallowed', 'unrelated-assign.js'),
+    hasRule('swallowed', 'unrelated-assign.js') ? 'unrelated-assign.js' : 'missed unrelated-assign.js');
+  check('empty catch followed by return null is still flagged as swallowed',
+    !!fb && hasRule('swallowed', 'empty-then-null.js'),
+    hasRule('swallowed', 'empty-then-null.js') ? 'empty-then-null.js' : 'missed empty-then-null.js');
+  check('promise .catch(() => []) is still flagged as swallowed',
+    !!fb && hasRule('swallowed', 'promise-catch.js'),
+    hasRule('swallowed', 'promise-catch.js') ? 'promise-catch.js' : 'missed promise-catch.js');
+  check('catch with only a cleanup call is still flagged as swallowed',
+    !!fb && hasRule('swallowed', 'cleanup-call.js'),
+    hasRule('swallowed', 'cleanup-call.js') ? 'cleanup-call.js' : 'missed cleanup-call.js');
+  check('outer catch whose nested catch returns a fallback is still flagged as swallowed',
+    !!fb && findings.some(f => f.rule === 'swallowed' &&
+      f.file.endsWith('nested-catch-fallback.js') && f.line === 5),
+    findings.some(f => f.rule === 'swallowed' &&
+      f.file.endsWith('nested-catch-fallback.js') && f.line === 5)
+      ? 'nested-catch-fallback.js:5'
+      : 'missed outer catch in nested-catch-fallback.js');
+  check('default-on-error still fires on catch returning [] beside distinguishing peers',
+    !!fb && hasRule('default-on-error', 'default-on-error-guard.js'),
+    hasRule('default-on-error', 'default-on-error-guard.js')
+      ? 'default-on-error-guard.js' : 'missed default-on-error on []');
+}
+
 // ---------------------------------------------------------------- the controls
 //
 // A tool that has stopped matching anything passes everything above.

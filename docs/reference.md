@@ -807,10 +807,10 @@ The best evidence that a tool works is that it was turned on its author.
    findings.
 
 <!-- lc:claim name=selfCheckFindings value=2 -->
-<!-- lc:claim name=selfCheckMuted value=7 -->
+<!-- lc:claim name=selfCheckMuted value=6 -->
 
 **The self-check is not clean, and this sentence used to say it was.** It
-reports **2** findings on `src`, and **7** sites carry a written
+reports **2** findings on `src`, and **6** sites carry a written
 `// looks-clean: ok — reason` saying why a swallowed failure is the right
 answer there. The earlier wording — "clean now", and four muted sites — was
 true when it was written and then stopped being true, with nothing comparing
