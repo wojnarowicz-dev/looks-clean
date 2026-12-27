@@ -112,6 +112,12 @@ function emitStructured(snap, exitCode, notification) {
     ? buildScanSarif(findings, exitCode, notification)
     : null;
   const wrote = writeSarifFile(sarifDoc);
+  // writeSarifFile sets process.exitCode to 2 after a failed write. The local
+  // exit code has to follow, or --format github skips the ::error:: annotation.
+  if (!wrote || process.exitCode === 2) {
+    exitCode = 2;
+    notification = notification || t('sarifOutputWriteFailed');
+  }
   if (FORMAT === 'sarif') {
     if (wrote && sarifDoc) process.stdout.write(JSON.stringify(sarifDoc, null, 2) + '\n');
     resultExit(exitCode);

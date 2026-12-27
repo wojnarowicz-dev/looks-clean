@@ -317,6 +317,7 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   });
   assert.equal(r.status, 2, 'unwritable --sarif must exit 2, got ' + r.status);
   assert.match(r.stdout, /^::warning file=/m, 'annotations must still print when the SARIF file cannot be written');
+  assert.match(r.stdout, /^::error::/m, 'a failed SARIF write must emit an error workflow command');
   console.log('  PASS  CLI --format github still annotates when SARIF write fails');
 }
 
@@ -502,7 +503,43 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     'upload-sarif must skip cleanly when the SARIF file does not exist');
   assert.match(action, /--exit-code/,
     'action must pass the scan exit code into the summary helper');
+  assert.match(action, /INPUT_FORMAT=.*toLowerCase|tr '\[:upper:\]' '\[:lower:\]'/,
+    'action must lowercase format the same way the CLI does');
+  assert.equal(/grep -c .*\|\| echo 0/.test(action), false,
+    'grep -c already prints 0 on no match; || echo 0 would append a second line');
   console.log('  PASS  action.yml avoids template injection and raw SARIF dump');
+}
+
+{
+  const upper = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'SARIF',
+  ], {
+    cwd: ROOT, encoding: 'utf8', timeout: 30000,
+  });
+  assert.ok(upper.status === 0 || upper.status === 1, 'CLI must accept --format SARIF');
+  const doc = JSON.parse(upper.stdout);
+  assert.equal(doc.version, '2.1.0');
+
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  const run = [...action.matchAll(/run: \|([\s\S]*?)(?=\n    - |\n*$)/g)].map(m => m[1]).join('\n');
+  assert.match(run, /INPUT_FORMAT=/, 'action must normalize INPUT_FORMAT before comparing it');
+  console.log('  PASS  format names are case-insensitive in the CLI and the Action');
+}
+
+{
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  const countLine = action.split('\n').find(line => line.includes('grep -c') && line.includes('FINDINGS_COUNT'));
+  assert.ok(countLine, 'action.yml must count github annotations when SARIF is missing');
+  const empty = path.join(os.tmpdir(), 'lc-grep-empty-' + process.pid + '.txt');
+  fs.writeFileSync(empty, '', 'utf8');
+  const counted = spawnSync('bash', ['-lc',
+    'OUT_FILE="$1"; ' + countLine.trim() + '; printf \'%s\' "$FINDINGS_COUNT"',
+    'count', empty,
+  ], { encoding: 'utf8' });
+  fs.rmSync(empty, { force: true });
+  assert.equal(counted.status, 0, counted.stderr);
+  assert.equal(counted.stdout, '0', 'empty annotation output must count as a single 0, got ' + JSON.stringify(counted.stdout));
+  console.log('  PASS  empty GitHub annotation count stays a single 0');
 }
 
 {
