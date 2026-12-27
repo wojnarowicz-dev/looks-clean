@@ -93,12 +93,14 @@ runs:
         fi
 
         if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ -f "$SARIF_PATH" ]; then
-          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations "$SARIF_PATH"
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations "$SARIF_PATH" --exit-code "$EXIT_CODE"
         fi
 
         if [ -f "$SARIF_PATH" ]; then
           # action-summary writes the Markdown table when GITHUB_STEP_SUMMARY is set.
-          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH"
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" --exit-code "$EXIT_CODE"
+        elif [ "$EXIT_CODE" -eq 2 ]; then
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --exit-code 2
         fi
 
         FINDINGS_COUNT=0
@@ -132,8 +134,22 @@ runs:
         fi
         exit "$EXIT_CODE"
 
-    - name: Upload SARIF
+    - name: Check SARIF before upload
+      id: sarif-ready
       if: ${{ always() && inputs.upload-sarif == 'true' }}
+      shell: bash
+      env:
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "looks-clean: SARIF file is missing; skipping upload."
+        fi
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' && steps.sarif-ready.outputs.ready == 'true' }}
       uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
       with:
         sarif_file: ${{ inputs.sarif-file }}

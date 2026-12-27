@@ -437,8 +437,22 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   const failMd = markdownSummary(failed);
   assert.match(failText, /could not look|exit 2|unsuccessful/i);
   assert.equal(/completed cleanly/i.test(failText), false);
-  assert.match(failMd, /could not look|exit 2|unsuccessful/i);
+  assert.equal(/no findings/i.test(failText), false);
+  assert.match(failMd, /The scan could not look \(exit 2\)\. This is not a clean result\./);
   assert.equal(/completed cleanly/i.test(failMd), false);
+  assert.equal(/no findings/i.test(failMd), false);
+
+  // A caller that knows the process exited 2 must not be told the tree is clean,
+  // even when the SARIF document has no invocation block.
+  const silent = { runs: [{ results: [] }] };
+  const silentText = humanSummary(silent, 2);
+  const silentMd = markdownSummary(silent, 2);
+  assert.match(silentText, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+  assert.equal(/no findings/i.test(silentText), false);
+  assert.equal(/cleanly/i.test(silentText), false);
+  assert.match(silentMd, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+  assert.equal(/no findings/i.test(silentMd), false);
+  assert.equal(/cleanly/i.test(silentMd), false);
 
   const doc = buildSarif([
     { rule: 'swallowed', file: 'src/a.js', line: 12, label: 'empty catch', anchor: 'fnA' },
@@ -482,7 +496,62 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     'action must delete a leftover SARIF file before scanning');
   assert.match(action, /--annotations/,
     'action must be able to emit annotations without forcing --format github');
+  assert.match(action, /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*\}\}/,
+    'upload-sarif must run with always() when the input is true');
+  assert.match(action, /SARIF file is missing; skipping upload/,
+    'upload-sarif must skip cleanly when the SARIF file does not exist');
+  assert.match(action, /--exit-code/,
+    'action must pass the scan exit code into the summary helper');
   console.log('  PASS  action.yml avoids template injection and raw SARIF dump');
+}
+
+{
+  const helper = path.join(ROOT, 'bin', 'action-summary.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-action-fail-'));
+  const emptyDir = path.join(tmpDir, 'empty');
+  fs.mkdirSync(emptyDir);
+  const sarifPath = path.join(tmpDir, 'out.sarif');
+  const summaryPath = path.join(tmpDir, 'summary.md');
+  const scan = spawnSync(process.execPath, [
+    CLI, 'scan', emptyDir, '--lang', 'en', '--format', 'sarif', '--sarif', sarifPath,
+  ], {
+    cwd: ROOT, encoding: 'utf8', timeout: 30000,
+  });
+  assert.equal(scan.status, 2, 'empty directory must exit 2, got ' + scan.status + ' ' + scan.stderr);
+  const report = spawnSync(process.execPath, [helper, sarifPath, '--exit-code', String(scan.status)], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 15000,
+    env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+  });
+  assert.equal(report.status, 2, 'action-summary must preserve exit 2, got ' + report.status + ' ' + report.stderr);
+  assert.equal(/no findings/i.test(report.stdout), false, 'stdout must not say No findings: ' + report.stdout);
+  assert.equal(/cleanly/i.test(report.stdout), false, 'stdout must not say cleanly: ' + report.stdout);
+  assert.match(report.stdout, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+  const md = fs.readFileSync(summaryPath, 'utf8');
+  assert.equal(/no findings/i.test(md), false, 'step summary must not say No findings: ' + md);
+  assert.equal(/cleanly/i.test(md), false, 'step summary must not say cleanly: ' + md);
+  assert.match(md, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+
+  const missingSummary = path.join(tmpDir, 'missing-summary.md');
+  const missing = spawnSync(process.execPath, [
+    helper, path.join(tmpDir, 'absent.sarif'), '--exit-code', '2',
+  ], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 15000,
+    env: { ...process.env, GITHUB_STEP_SUMMARY: missingSummary },
+  });
+  assert.equal(missing.status, 2, 'missing SARIF with exit 2 must still report could not look');
+  assert.equal(/no findings/i.test(missing.stdout), false);
+  assert.equal(/cleanly/i.test(missing.stdout), false);
+  assert.match(missing.stdout, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+  const missingMd = fs.readFileSync(missingSummary, 'utf8');
+  assert.equal(/no findings/i.test(missingMd), false);
+  assert.equal(/cleanly/i.test(missingMd), false);
+  assert.match(missingMd, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  exit-2 scan summaries never report a clean result');
 }
 
 {
