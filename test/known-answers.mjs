@@ -38,8 +38,8 @@
 //
 // Paths default to siblings of this repository and are overridable:
 //     LC_ODD   an odd-one-out checkout          (answers 1 and 5)
-//     LC_WEB   a VideoAnalyzerProWeb checkout   (answer 2)
-//     LC_JAVA  a VideoAnalyzer checkout         (answer 7)
+//     LC_WEB   a sample-web-app checkout        (answer 2)
+//     LC_JAVA  a sample-java-app checkout       (answer 7)
 // An absolute path would carry one machine's account name into a public
 // repository and would be wrong for everyone else anyway.
 //
@@ -68,8 +68,8 @@ const CONFIG = path.join(HERE, 'fixtures', 'golden.config.json');
 const NEXT_TO_REPO = path.join(REPO, '..');
 
 const ODD = process.env.LC_ODD || path.join(NEXT_TO_REPO, 'odd-one-out');
-const WEB = process.env.LC_WEB || path.join(NEXT_TO_REPO, 'VideoAnalyzerProWeb');
-const JAVA = process.env.LC_JAVA || path.join(NEXT_TO_REPO, 'VideoAudioAnalyzer');
+const WEB = process.env.LC_WEB || path.join(NEXT_TO_REPO, 'sample-web-app');
+const JAVA = process.env.LC_JAVA || path.join(NEXT_TO_REPO, 'sample-java-app');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-known-'));
 
 const exists = p => { try { return fs.existsSync(p); } catch { return false; } };
@@ -211,12 +211,12 @@ const ANSWERS = [
   {
     id: 2,
     name: 'my_reviews collapsed to an empty list',
-    source: 'VideoAnalyzerProWeb — vap-account-panel.js at 44db12c^',
+    source: 'sample-web-app — account-panel.js at 44db12c^',
     cost: 'a paying customer with two reviews was shown "you have no reviews" ' +
       'whenever the backend hiccuped, and the credit counter beside it agreed',
     state: 'LIVE',
     material: webBeforeFix,
-    expect: { rule: 'default-on-error', file: 'vap-account-panel.js', value: '[]' },
+    expect: { rule: 'default-on-error', file: 'account-panel.js', value: '[]' },
     also: f => (f.meta.safe >= 3 ? null : 'fewer than three distinguishing neighbours'),
   },
   {
@@ -290,7 +290,7 @@ const ANSWERS = [
   {
     id: 7,
     name: 'a directory that could not be listed read as a folder with no projects',
-    source: 'VideoAnalyzer — FileManager.java at 6bf5971^',
+    source: 'sample-java-app — FileManager.java at 6bf5971^',
     cost: 'a locked or unreadable projects folder showed the placeholder ' +
       '"you have no projects", so a customer whose disk hiccuped was told their work was gone',
     state: 'LIVE',

@@ -802,11 +802,10 @@ for (const [refFile, lang] of REFERENCES) {
 // ---------------------------------------------------------------- 5b. no private names
 //
 // The examples must be reproducible by a stranger, which also means they must
-// not name repositories a stranger cannot open. Private project names stay in
-// `test/known-answers.mjs`, where naming the material IS the point, and nowhere
-// else.
+// not name repositories a stranger cannot open. Public test files use the
+// placeholders sample-web-app and sample-java-app instead.
 {
-  const PRIVATE = /VideoAnalyzerProWeb|vap-account|vap-site|opinions-vap|i18n-vap/i;
+  const PRIVATE = /VideoAnalyzerProWeb|VideoAudioAnalyzer|VideoAnalyzer|vap-account|vap-site|opinions-vap|i18n-vap/i;
   const ISOLATED = /@gmail\.com/i;
   for (const [file] of PAGES) {
     check(file + ' names no private repository', !PRIVATE.test(text[file]),
@@ -825,13 +824,16 @@ for (const [refFile, lang] of REFERENCES) {
   // sample id naming the product it was measured on — written by the person
   // who had just finished withholding every location inside it.
   //
-  // known-answers.mjs is exempt for the reason it always was: naming the
-  // material is what that file is for, and the answers cannot be read without
-  // a repository to read them from.
+  // The same stranger reads known-answers.mjs and precision.json. Naming a
+  // private repository in either file is a leak, so both are checked.
   {
     const record = fs.readFileSync(path.join(HERE, 'precision.json'), 'utf8');
     const hit = record.match(PRIVATE);
     check('the precision record names no private repository', !hit, hit ? hit[0] : 'none');
+    const answers = fs.readFileSync(path.join(HERE, 'known-answers.mjs'), 'utf8');
+    const answersHit = answers.match(PRIVATE);
+    check('the known-answers contract names no private repository', !answersHit,
+      answersHit ? answersHit[0] : 'none');
   }
 }
 
