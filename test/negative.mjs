@@ -313,6 +313,20 @@ check('neither silence is left uncounted',
   check('no-timeout does not flag a benchmark script',
     !!nonProd && !hitIn('benchmark/run.js'),
     hitIn('benchmark/run.js') ? 'flagged benchmark/run.js' : '');
+
+  // File paths are stored relative to the scan root. Scanning the conformance
+  // directory itself must stay silent: the directory name is no longer a
+  // segment of `protocol.js`, and that must not put the suite back into the
+  // production population.
+  const conformanceRoot = scan(path.join(nonProdDir, 'conformance'));
+  const conformanceRootHits = conformanceRoot
+    ? conformanceRoot.snap.findings.filter(f => f.rule === 'no-timeout')
+    : [];
+  check('no-timeout does not flag a conformance suite scanned as the root',
+    !!conformanceRoot && conformanceRootHits.length === 0,
+    conformanceRootHits.length
+      ? conformanceRootHits.map(f => f.file + ':' + f.line).join(', ')
+      : '');
 }
 
 // ---------------------------------------------------------------- the controls

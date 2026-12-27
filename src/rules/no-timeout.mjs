@@ -22,6 +22,7 @@
 // without, is a real inconsistency. Grouping by exact callee text instead would
 // leave every group with one member, and the rule would find nothing while
 // saying nothing — which is the failure this whole tool is named after.
+import path from 'node:path';
 import { t } from '../lang.mjs';
 import { groupPeers, layerLabel } from '../layer.mjs';
 
@@ -41,7 +42,19 @@ const NON_PRODUCTION_DIR = /^(?:tests?|spec|__tests__|conformance(?:-tests)?|ben
 const NON_PRODUCTION_FILE = /\.(?:test|spec|bench)\.[^.]+$/i;
 const BENCHMARK_SCRIPT = /^(?:benchmark|bench)\.[^.]+$/i;
 
-function isNonProductionPath(file) {
+function isNonProductionPath(file, root) {
+  // Reads store `file` relative to the scan root, so a directory named
+  // `conformance` is visible only when it sits below that root. Scanning the
+  // directory itself, or `scan .` from inside it, leaves the same files as
+  // `protocol.js`. The resolved root's own name is the missing segment.
+  //
+  // Parent segments of the root are not consulted. This repository's planted
+  // production fixture lives under `test/fixtures/project`, and a scan of that
+  // directory must still report the unguarded fetch in `net.js`.
+  if (root) {
+    const rootBase = path.basename(path.resolve(String(root)));
+    if (NON_PRODUCTION_DIR.test(rootBase)) return true;
+  }
   const parts = String(file || '').replace(/\\/g, '/').split('/').filter(Boolean);
   if (!parts.length) return false;
   const base = parts[parts.length - 1];
@@ -58,7 +71,7 @@ export function run(ir, ctx) {
   // Non-production paths are excluded for the same reason a default run does
   // not read test directories: they are not a layer this rule can compare.
   const candidates = ir.reads.filter(r =>
-    r.family !== 'parse' && r.family !== 'storage' && !isNonProductionPath(r.file));
+    r.family !== 'parse' && r.family !== 'storage' && !isNonProductionPath(r.file, ctx.root));
 
   const { peersOf } = groupPeers(candidates, {
     keyOf: r => r.lang + ' ' + r.family,
