@@ -172,44 +172,64 @@ function sourceMentionsName(stmt, name) {
   return new RegExp('(?:^|[^\\w$])' + escaped + '(?:$|[^\\w$])').test(hay);
 }
 
+const ERROR_IDENT = '(?:[\\w$]+\\.)*(?:err|error|exception|failure|failed)';
+
 /**
  * True when the `if` takes the success path and therefore drops the error:
- * `if (!error)`, `if (error == null)`, `if (error === undefined)`.
- * `if (!res.ok)` is a failure test and is not this shape.
+ * `if (!error)`, `if (ready && !error)`, `if (error == null)`.
+ * `if (!error.ok)`, `if (!(error == null))`, and `if (!res.ok)` are failure
+ * tests and are not this shape.
  */
 function conditionDropsError(cond) {
   if (!cond) return false;
   const text = normaliseText(unparenthesise(cond.text));
-  if (/^!\s*\(?\s*(?:[\w$]+\.)*(?:err|error|exception|failure|failed)\b/i.test(text)) return true;
-  if (/(?:[\w$]+\.)*(?:err|error|exception|failure|failed)\s*===?\s*(?:null|undefined|false)\b/i.test(text))
+  if (new RegExp('!\\s*\\(\\s*' + ERROR_IDENT + '\\s*===?\\s*(?:null|undefined|false)\\s*\\)', 'i').test(text))
+    return false;
+  if (new RegExp('!\\s*\\(\\s*(?:null|undefined|false)\\s*===?\\s*' + ERROR_IDENT + '\\s*\\)', 'i').test(text))
+    return false;
+  if (new RegExp('(?:^|&&|\\|\\||\\()\\s*!\\s*' + ERROR_IDENT + '(?!\\s*\\.)\\b', 'i').test(text))
     return true;
-  if (/^(?:null|undefined|false)\s*===?\s*(?:[\w$]+\.)*(?:err|error|exception|failure|failed)\b/i.test(text))
+  if (new RegExp('(?:^|&&|\\|\\|)\\s*' + ERROR_IDENT + '\\s*===?\\s*(?:null|undefined|false)\\b', 'i').test(text))
+    return true;
+  if (new RegExp('(?:^|&&|\\|\\|)\\s*(?:null|undefined|false)\\s*===?\\s*' + ERROR_IDENT + '\\b', 'i').test(text))
     return true;
   return false;
+}
+
+function isHttpResponseCall(callee) {
+  const text = String(callee || '');
+  const tail = text.split('.').pop();
+  if (/^(redirect|redirectTo)$/i.test(tail)) return true;
+  if (!/^(json|send|sendStatus)$/i.test(tail)) return false;
+  if (/^(Response|NextResponse)\.json$/i.test(text)) return true;
+  return /(?:^|\.)(?:res|response|reply|ctx)(?:\.[A-Za-z_$][\w$]*)*\.(?:json|send|sendStatus)$/i.test(text);
+}
+
+function walkHandlerBody(root, syn, fn) {
+  if (!root) return;
+  fn(root);
+  for (let i = 0; i < root.childCount; i++) {
+    const ch = root.child(i);
+    if (syn.FUNCTION_TYPES.has(ch.type)) continue;
+    if (ch.type === 'catch_clause' || syn.isHandlerBody(ch)) continue;
+    walkHandlerBody(ch, syn, fn);
+  }
 }
 
 /**
  * An `if (error)` body that returns, redirects, throws, or writes a response
  * has handled the failure even when it never names the error binding.
+ * Nested functions and nested handlers do not count: a return inside a
+ * callback is not the outer branch answering the failure.
  */
 function errorBranchSignalsFailure(body, syn) {
   if (!body) return false;
   let found = false;
-  const visit = (n) => {
-    if (found || !n) return;
-    if (n.type === 'return_statement' || syn.RETHROW_TYPES.has(n.type)) {
-      found = true;
-      return;
-    }
-    if (syn.isCall(n)) {
-      const callee = syn.calleeText(n) || '';
-      const tail = callee.split('.').pop();
-      if (/^(redirect|redirectTo)$/i.test(tail)) found = true;
-      if (/^(json|send|sendStatus)$/i.test(tail)) found = true;
-    }
-    for (let i = 0; i < n.childCount; i++) visit(n.child(i));
-  };
-  visit(body);
+  walkHandlerBody(body, syn, (n) => {
+    if (found) return;
+    if (n.type === 'return_statement' || syn.RETHROW_TYPES.has(n.type)) found = true;
+    if (syn.isCall(n) && isHttpResponseCall(syn.calleeText(n))) found = true;
+  });
   return found;
 }
 

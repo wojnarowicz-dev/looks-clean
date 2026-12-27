@@ -21,8 +21,10 @@ notes that used to sit at the top of the README.
   `test/` and `conformance/` already were.
 * **An `if (error)` branch that returns, redirects, throws, or responds is a
   handled failure.** `redirect('/error')`, `return Response.json(..., { status: 500 })`,
-  and `return null` are no longer reported as swallowed. An `if (!error)`
-  success branch that drops the error is still reported. Commented ignore
+  `res.status(500).json(...)`, and `return null` are no longer reported as
+  swallowed. An `if (!error)` or `if (ready && !error)` success branch that
+  drops the error is still reported. A nested callback, `metrics.send`, or
+  `cache.json` does not count as handling the failure. Commented ignore
   catches, empty cleanup catches, and `.catch(() => {})` stay findings.
 * **The GitHub Action prints a job summary and pull-request annotations.**
   Raw SARIF is no longer dumped to the workflow log. `--format github` emits
