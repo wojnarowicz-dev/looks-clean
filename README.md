@@ -69,10 +69,11 @@ jobs:
           format: sarif
           sarif-file: looks-clean.sarif
           fail-on-findings: true
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: looks-clean.sarif
+          category: looks-clean
 ```
 
 Alternatively, run the CLI with npx:
