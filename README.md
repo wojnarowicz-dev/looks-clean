@@ -42,7 +42,17 @@ Node 18 or newer. Nothing to clone, nothing to configure, no config file.
 
 This page describes 0.6.0. npm still serves 0.5.1; until 0.6.0 is published, install the current code in your project with `npm install -D github:wojnarowicz-dev/looks-clean` and the command above will use it.
 
-On the example project in `test/fixtures/project`, one handler answers `[]` on failure and another swallows the error, and looks-clean reports both.
+No telemetry — runs locally and offline.
+
+`examples/project` ships with the clone, not with the npm package. Scanning
+`test/fixtures/project` directly exits `2` because test directories are
+excluded by default.
+
+```bash
+git clone https://github.com/wojnarowicz-dev/looks-clean.git
+cd looks-clean
+npx looks-clean scan examples/project
+```
 
 ## GitHub Action
 
