@@ -14,7 +14,7 @@ inputs:
     required: false
     default: ''
   format:
-    description: 'Output format: sarif, json, or text'
+    description: 'Output format: sarif, json, github, or text'
     required: false
     default: 'sarif'
   sarif-file:
@@ -25,6 +25,14 @@ inputs:
     description: 'Fail the workflow step when findings are reported (true or false)'
     required: false
     default: 'true'
+  annotations:
+    description: 'Emit GitHub workflow command annotations on the pull request diff (true or false)'
+    required: false
+    default: 'true'
+  upload-sarif:
+    description: 'Upload the SARIF report with github/codeql-action/upload-sarif (true or false)'
+    required: false
+    default: 'false'
 
 outputs:
   findings-count:
@@ -39,26 +47,35 @@ runs:
   steps:
     - name: Install action dependencies
       shell: bash
+      env:
+        GITHUB_ACTION_PATH: ${{ github.action_path }}
       run: |
-        if [ ! -d "${{ github.action_path }}/node_modules" ]; then
-          npm ci --omit=dev --ignore-scripts --prefix "${{ github.action_path }}"
+        if [ ! -d "$GITHUB_ACTION_PATH/node_modules" ]; then
+          npm ci --omit=dev --ignore-scripts --prefix "$GITHUB_ACTION_PATH"
         fi
 
     - name: Run looks-clean
       id: run
       shell: bash
       env:
+        GITHUB_ACTION_PATH: ${{ github.action_path }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_RULE: ${{ inputs.rule }}
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
       run: |
         set +e
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-output.XXXXXX")"
         trap 'rm -f "$OUT_FILE"' EXIT
 
-        ARGS=("scan" "$INPUT_PATH" "--lang" "en" "--format" "$INPUT_FORMAT")
+        CLI_FORMAT="$INPUT_FORMAT"
+        if [ "$INPUT_ANNOTATIONS" = "true" ]; then
+          CLI_FORMAT="github"
+        fi
+
+        ARGS=("scan" "$INPUT_PATH" "--lang" "en" "--format" "$CLI_FORMAT")
         if [ -n "$INPUT_RULE" ]; then
           ARGS+=("--rule" "$INPUT_RULE")
         fi
@@ -66,15 +83,35 @@ runs:
           ARGS+=("--sarif" "$INPUT_SARIF_FILE")
         fi
 
-        node "${{ github.action_path }}/bin/looks-clean.mjs" "${ARGS[@]}" > "$OUT_FILE"
+        node "$GITHUB_ACTION_PATH/bin/looks-clean.mjs" "${ARGS[@]}" > "$OUT_FILE"
         EXIT_CODE=$?
-        cat "$OUT_FILE"
+
+        if [ "$INPUT_ANNOTATIONS" = "true" ]; then
+          # Workflow commands must reach stdout so GitHub can attach them to the diff.
+          while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line"
+          done < "$OUT_FILE"
+        elif [ "$INPUT_FORMAT" != "sarif" ]; then
+          while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line"
+          done < "$OUT_FILE"
+        fi
+
+        SARIF_SOURCE=""
+        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+          SARIF_SOURCE="$INPUT_SARIF_FILE"
+        elif [ "$INPUT_FORMAT" = "sarif" ] && [ "$INPUT_ANNOTATIONS" != "true" ]; then
+          SARIF_SOURCE="$OUT_FILE"
+        fi
+
+        if [ -n "$SARIF_SOURCE" ]; then
+          # action-summary writes the Markdown table when GITHUB_STEP_SUMMARY is set.
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_SOURCE"
+        fi
 
         FINDINGS_COUNT=0
-        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
-          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$INPUT_SARIF_FILE" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "sarif" ]; then
-          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$OUT_FILE" 2>/dev/null || echo 0)
+        if [ -n "$SARIF_SOURCE" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$SARIF_SOURCE" 2>/dev/null || echo 0)
         elif [ "$INPUT_FORMAT" = "json" ]; then
           FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
         fi
@@ -100,3 +137,10 @@ runs:
           exit 2
         fi
         exit "$EXIT_CODE"
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: looks-clean

@@ -8,6 +8,11 @@
   "bin": {
     "looks-clean": "bin/looks-clean.mjs"
   },
+  "exports": {
+    ".": "./src/sarif.mjs",
+    "./github": "./src/github.mjs",
+    "./package.json": "./package.json"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wojnarowicz-dev/looks-clean.git"

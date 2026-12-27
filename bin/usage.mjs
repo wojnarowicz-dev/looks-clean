@@ -46,6 +46,9 @@ export function help(COMMANDS, code = 0) {
   w(t('helpExamples'));
   w('  npx looks-clean scan  ./src --rule no-timeout');
   w('  npx looks-clean scan  ./web --layer dir --minpop 4 --verbose');
+  w('  npx looks-clean scan  ./src --format github');
+  w('  npx looks-clean scan  ./src --quiet');
+  w('  npx looks-clean scan  ./src -q');
   w('  npx looks-clean diff  before.json after.json');
   w('  npx looks-clean rules');
   w('  npx looks-clean --mcp');

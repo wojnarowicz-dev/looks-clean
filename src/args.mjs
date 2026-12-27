@@ -44,9 +44,15 @@ export function valueOf(argv, name, fallback = null) {
   return v && !v.startsWith('--') ? v : fallback;
 }
 
-/** Presence of a valueless switch, e.g. `--all`. */
+/** True for `--flag` tokens and the short `-q` alias of `--quiet`. */
+export function isFlagToken(token) {
+  return token === '-q' || (typeof token === 'string' && token.startsWith('--'));
+}
+
+/** Presence of a valueless switch, e.g. `--all` or `-q`. */
 export function hasFlag(argv, name) {
-  return argv.includes('--' + name);
+  if (argv.includes('--' + name)) return true;
+  return name === 'quiet' && argv.includes('-q');
 }
 
 /**
@@ -64,8 +70,8 @@ export const VALUE_FLAGS = new Set([
 export function firstPositional(argv, valueFlags = VALUE_FLAGS) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) {
-      if (valueFlags.has(a.slice(2))) i++;
+    if (isFlagToken(a)) {
+      if (a.startsWith('--') && valueFlags.has(a.slice(2))) i++;
       continue;
     }
     return a;

@@ -88,8 +88,8 @@ const S = {
   'unknownCommand': { en: 'Unknown command: {0}', pl: 'Nieznane polecenie: {0}' },
   'unknownRule': { en: 'Unknown rule: {0}. Known rules: {1}', pl: 'Nieznana regula: {0}. Znane reguly: {1}' },
   'unknownFormat': {
-    en: 'Unknown --format value: {0} (supported: text, json, sarif)',
-    pl: 'Nieznana wartosc --format: {0} (obslugiwane: text, json, sarif)' },
+    en: 'Unknown --format value: {0} (supported: text, json, sarif, github)',
+    pl: 'Nieznana wartosc --format: {0} (obslugiwane: text, json, sarif, github)' },
   'sarifNeedsPath': {
     en: '!! --sarif needs the path of a file to write.',
     pl: '!! --sarif wymaga sciezki pliku do zapisania.' },
@@ -102,6 +102,12 @@ const S = {
   'sarifOutputWriteFailed': {
     en: 'A requested output file could not be written, so this run is incomplete.',
     pl: 'Nie udalo sie zapisac zadanego pliku wyjsciowego, wiec ten przebieg jest niepelny.' },
+  'actionSummaryNeedsPath': {
+    en: '!! action-summary needs the path of a SARIF file.',
+    pl: '!! action-summary wymaga sciezki pliku SARIF.' },
+  'actionSummaryUnreadable': {
+    en: '!! Could not read SARIF from {0}: {1}',
+    pl: '!! Nie udalo sie odczytac SARIF z {0}: {1}' },
   'unknownLayer': { en: 'Unknown layer: {0}. Allowed: file, dir, root.', pl: 'Nieznana warstwa: {0}. Dozwolone: file, dir, root.' },
   'diffNeedsTwo': { en: 'diff needs two files: <previous.json> <current.json>', pl: 'diff wymaga dwoch plikow: <poprzedni.json> <biezacy.json>' },
   'rankNeedsOne': { en: 'rank needs at least one snapshot file', pl: 'rank wymaga co najmniej jednego pliku zapisu' },

@@ -43,9 +43,8 @@ on:
   push:
   pull_request:
 
-# Least privilege: this workflow reads the repository and writes nothing.
-permissions:
-  contents: read
+# Least privilege: deny by default, then grant the job only what it needs.
+permissions: {}
 
 # A superseded push has nothing to say. Cancelling it keeps the badge showing
 # the head of the branch rather than whichever run happened to finish last.
@@ -63,6 +62,8 @@ jobs:
   test:
     name: npm test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
 
     strategy:
       # EVERY CELL IS REPORTED. With fail-fast the rest are cancelled the
@@ -77,7 +78,9 @@ jobs:
         node: ['18', '20', '22']
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:

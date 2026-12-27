@@ -12,9 +12,10 @@
 // output. That is what makes the golden tests worth anything.
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildSarif } from './sarif.mjs';
+import { buildSarif, SARIF_RULES } from './sarif.mjs';
+import { formatGithubOutput } from './github.mjs';
 import { t } from './lang.mjs';
-import { makeFlag, hasFlag, valueOf } from './args.mjs';
+import { makeFlag, hasFlag, valueOf, firstPositional } from './args.mjs';
 import { reportNonUtf8, reportUnreadable, unreadableFiles } from './input.mjs';
 import { collectFiles, readProject, notReadSummary } from './collect.mjs';
 import { noSourcesIn, noPopulation } from './population.mjs';
@@ -27,11 +28,12 @@ import { extensionsShort } from './languages.mjs';
 import { RULES, RULE_IDS } from './rules/index.mjs';
 
 const argv = process.argv.slice(2);
-const ROOT = argv[0];
+const ROOT = firstPositional(argv);
 const flag = makeFlag(argv);
 const TOP = Math.max(1, +flag('top', 15) || 15);
 const MINPOP = Math.max(2, +flag('minpop', 3) || 3);
 const VERBOSE = hasFlag(argv, 'verbose');
+const QUIET = hasFlag(argv, 'quiet');
 const FAIL_ON_STATE = hasFlag(argv, 'fail-on-state');
 const FORMAT = String(valueOf(argv, 'format', 'text')).toLowerCase();
 const SARIF_FILE = valueOf(argv, 'sarif');
@@ -39,9 +41,23 @@ if (hasFlag(argv, 'sarif') && !SARIF_FILE) {
   console.error(t('sarifNeedsPath'));
   process.exit(2);
 }
-if (FORMAT !== 'text' && FORMAT !== 'json' && FORMAT !== 'sarif') {
+if (FORMAT !== 'text' && FORMAT !== 'json' && FORMAT !== 'sarif' && FORMAT !== 'github') {
   console.error(t('unknownFormat', FORMAT));
   process.exit(2);
+}
+
+function findingsToAnnotations(findings) {
+  return (findings || []).map((f) => {
+    const meta = SARIF_RULES[f.rule];
+    return {
+      rule: f.rule,
+      ruleId: meta ? meta.id : 'looks-clean/' + f.rule,
+      file: f.file,
+      line: f.line,
+      level: meta ? meta.level : 'warning',
+      message: f.label || (meta && meta.short) || f.rule,
+    };
+  });
 }
 
 function writeSarifFile(doc) {
@@ -98,6 +114,11 @@ function emitStructured(snap, exitCode, notification) {
     resultExit(exitCode);
     return true;
   }
+  if (FORMAT === 'github') {
+    if (wrote) process.stdout.write(formatGithubOutput(findingsToAnnotations(findings)));
+    resultExit(exitCode);
+    return true;
+  }
   return false;
 }
 
@@ -137,13 +158,15 @@ const files = collectFiles(ROOT, cfg);
     // nothing", which is the same mistake one layer further out.
     const summary = { actionable: 0, explained: 0, notApplicable: 0, unreachable: 1 };
     if (FORMAT === 'text') {
-      console.log(t('scanTitle'));
-      console.log(t('root') + ROOT);
-      console.log('');
-      console.log(missing);
-      console.log('');
+      if (!QUIET) {
+        console.log(t('scanTitle'));
+        console.log(t('root') + ROOT);
+        console.log('');
+        console.log(missing);
+        console.log('');
+      }
       console.log(t('summaryLine', 0, 0, 0, 1));
-      console.log(t('summaryUnreachableFatal'));
+      if (!QUIET) console.log(t('summaryUnreachableFatal'));
     }
 
     const emptySnap = {
@@ -239,7 +262,18 @@ const w = prepare(argv, {
 }
 
 // ------------------------------------------------------------------ report
-if (FORMAT === 'text') {
+if (FORMAT === 'text' && QUIET) {
+  for (const f of w.toShow)
+    console.log(f.file + ':' + f.line + '  ' + f.rule + '  ' + f.label);
+  console.log(t('summaryLine', w.snap.summary.actionable, w.snap.summary.explained,
+    w.snap.summary.notApplicable, w.snap.summary.unreachable));
+  resultExit(exitCodeFor(w.snap.summary, {
+    newActionable: w.newCount,
+    failOnState: FAIL_ON_STATE,
+  }));
+  reportUnreadable(ir.rel);
+  reportNonUtf8(ir.rel);
+} else if (FORMAT === 'text') {
 console.log(t('scanTitle'));
 console.log(t('root') + ROOT);
 console.log(t('scanStats', ir.filesRead, ir.functions.length, ir.handlers.length, ir.reads.length));
