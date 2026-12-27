@@ -30,6 +30,8 @@ notes that used to sit at the top of the README.
   `if (!(error))`, `if (!(error != null))`, or `if (ready && (error == null))`
   is still reported. `if (!error?.ok)` and `if (!error['ok'])` remain failure
   tests. `if (error == nullable)` is not treated as `error == null`.
+  `if (!(error == nullable))` is not treated as `!error`.
+  `if (error == null as any)` is still a success path.
   `res?.json(...)`, `res!.json(...)`, and
   `res.status(Number(code)).json(...)` count as a response. A nested callback,
   `metrics.send`, or `cache.json` does not count as handling the failure.

@@ -336,6 +336,27 @@ check('neither silence is left uncounted',
     "    return note;\n" +
     "  }\n" +
     "}\n");
+  fs.writeFileSync(path.join(branchDir, 'neg-nullable.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error == nullable)) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cast-null.ts'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error == null as any) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cast-null-paren.ts'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error === (null as any)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
 
   const branches = scan(branchDir);
   const branchFindings = branches ? branches.snap.findings : [];
@@ -425,6 +446,15 @@ check('neither silence is left uncounted',
   check('an if (error == null) success branch that returns is still reported',
     !!branches && swallowedIn('null-success.js'),
     swallowedIn('null-success.js') ? 'null-success.js' : 'missed null-success.js');
+  check('an if (!(error == nullable)) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('neg-nullable.js'),
+    swallowedIn('neg-nullable.js') ? 'flagged neg-nullable.js' : '');
+  check('an if (error == null as any) success branch that returns is still reported',
+    !!branches && swallowedIn('cast-null.ts'),
+    swallowedIn('cast-null.ts') ? 'cast-null.ts' : 'missed cast-null.ts');
+  check('an if (error === (null as any)) success branch that returns is still reported',
+    !!branches && swallowedIn('cast-null-paren.ts'),
+    swallowedIn('cast-null-paren.ts') ? 'cast-null-paren.ts' : 'missed cast-null-paren.ts');
 }
 
 // A declaration, a Dart named-argument label, or an unrelated variable spelled

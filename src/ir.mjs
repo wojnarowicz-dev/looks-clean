@@ -185,21 +185,22 @@ const ERROR_IDENT = '(?:[\\w$]+\\.)*(?:err|error|exception|failure|failed)';
 function conditionDropsError(cond) {
   if (!cond) return false;
   const text = normaliseText(unparenthesise(cond.text));
-  const absent = '(?:null|undefined|false)\\b';
+  const absent = '(?:null|undefined|false)(?:as[A-Za-z_$][\\w$]*)?\\b';
+  const absentAtom = '\\(?' + absent + '\\)?';
   const bound = '(?:^|&&|\\|\\||\\()';
-  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b===?' + absent + '\\)?', 'i').test(text))
+  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b===?' + absentAtom, 'i').test(text))
     return false;
-  if (new RegExp('!\\(?' + absent + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
+  if (new RegExp('!\\(?' + absentAtom + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
     return false;
-  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b!==?' + absent + '\\)?', 'i').test(text))
+  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b!==?' + absentAtom, 'i').test(text))
     return true;
-  if (new RegExp('!\\(?' + absent + '!==?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
+  if (new RegExp('!\\(?' + absentAtom + '!==?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
     return true;
-  if (new RegExp(bound + '!\\(?' + ERROR_IDENT + '\\b\\)?(?!\\.|\\?\\.|\\[)', 'i').test(text))
+  if (new RegExp(bound + '!\\(?' + ERROR_IDENT + '\\b\\)?(?!\\.|\\?\\.|\\[|===?|!==?)', 'i').test(text))
     return true;
-  if (new RegExp(bound + '\\(?' + ERROR_IDENT + '\\b===?' + absent + '\\)?', 'i').test(text))
+  if (new RegExp(bound + '\\(?' + ERROR_IDENT + '\\b===?' + absentAtom, 'i').test(text))
     return true;
-  if (new RegExp(bound + '\\(?' + absent + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
+  if (new RegExp(bound + '\\(?' + absentAtom + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
     return true;
   return false;
 }
