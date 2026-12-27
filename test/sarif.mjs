@@ -277,6 +277,50 @@ console.log('looks-clean — SARIF 2.1.0 tests');
 }
 
 {
+  const r = spawnSync(process.execPath, [CLI, 'scan', 'src', '--lang', 'en', '--format', 'github'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(r.status === 0 || r.status === 1, 'unexpected exit ' + r.status + ': ' + r.stderr + r.stdout);
+  const lines = r.stdout.trim().split(/\r?\n/).filter(Boolean);
+  assert.ok(lines.length > 0, 'expected GitHub annotations when scanning src');
+  for (const line of lines) {
+    assert.match(line, /file=src\//, 'annotation paths must be workspace-relative, got: ' + line);
+    assert.equal(/file=snapshot\.mjs/.test(line), false, 'scan-root-relative path leaked into annotation: ' + line);
+  }
+  console.log('  PASS  CLI --format github uses workspace-relative annotation paths');
+}
+
+{
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-github-empty-'));
+  const r = spawnSync(process.execPath, [CLI, 'scan', tmpDir, '--lang', 'en', '--format', 'github'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  assert.equal(r.status, 2, 'empty scan must exit 2, got ' + r.status + ' ' + r.stderr);
+  assert.match(r.stdout, /^::error::/m, 'failed github scan must emit an error workflow command');
+  console.log('  PASS  CLI --format github reports a scan that could not look');
+}
+
+{
+  const sarifTarget = os.tmpdir();
+  const r = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en',
+    '--format', 'github', '--sarif', sarifTarget,
+  ], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(r.status, 2, 'unwritable --sarif must exit 2, got ' + r.status);
+  assert.match(r.stdout, /^::warning file=/m, 'annotations must still print when the SARIF file cannot be written');
+  console.log('  PASS  CLI --format github still annotates when SARIF write fails');
+}
+
+{
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-github-clean-'));
   fs.writeFileSync(path.join(tmpDir, 'clean.js'), [
     'export function add(a, b) { return a + b; }',
@@ -381,6 +425,21 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   assert.match(passMd, /0 findings|no findings|clean|passed/i);
   assert.equal(passMd.includes('| Rule |'), false, 'clean summary should not invent a findings table');
 
+  const failed = buildSarif([], {
+    version: '0.6.0',
+    root: ROOT,
+    baseDir: ROOT,
+    executionSuccessful: false,
+    exitCode: 2,
+    notification: 'nothing here was actionable AND something could not be read',
+  });
+  const failText = humanSummary(failed);
+  const failMd = markdownSummary(failed);
+  assert.match(failText, /could not look|exit 2|unsuccessful/i);
+  assert.equal(/completed cleanly/i.test(failText), false);
+  assert.match(failMd, /could not look|exit 2|unsuccessful/i);
+  assert.equal(/completed cleanly/i.test(failMd), false);
+
   const doc = buildSarif([
     { rule: 'swallowed', file: 'src/a.js', line: 12, label: 'empty catch', anchor: 'fnA' },
     { rule: 'no-timeout', file: 'src/c.js', line: 8, label: 'fetch without timeout', anchor: 'fnC' },
@@ -417,6 +476,12 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     'run: blocks must use $GITHUB_ACTION_PATH, not ${{ github.action_path }}');
   assert.equal(/\$\{\{\s*inputs\./.test(runBlocks), false,
     'run: blocks must read inputs from env, not ${{ inputs.* }}');
+  assert.equal(/CLI_FORMAT="github"/.test(action), false,
+    'annotations must not override the requested format');
+  assert.match(action, /rm -f "\$INPUT_SARIF_FILE"/,
+    'action must delete a leftover SARIF file before scanning');
+  assert.match(action, /--annotations/,
+    'action must be able to emit annotations without forcing --format github');
   console.log('  PASS  action.yml avoids template injection and raw SARIF dump');
 }
 

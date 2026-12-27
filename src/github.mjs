@@ -48,6 +48,46 @@ export function formatGithubOutput(findings = []) {
   return findings.map(formatGithubAnnotation).join('\n') + '\n';
 }
 
+export function formatGithubError(message) {
+  return '::error::' + escapeWorkflowData(message || 'looks-clean could not look') + '\n';
+}
+
+function invocationOf(doc) {
+  return (doc && doc.runs && doc.runs[0] && Array.isArray(doc.runs[0].invocations))
+    ? doc.runs[0].invocations[0]
+    : null;
+}
+
+export function scanCouldNotLook(doc) {
+  const inv = invocationOf(doc);
+  if (!inv) return false;
+  return inv.executionSuccessful === false || inv.exitCode === 2;
+}
+
+function notificationOf(doc) {
+  const inv = invocationOf(doc);
+  const note = inv && Array.isArray(inv.toolExecutionNotifications) && inv.toolExecutionNotifications[0];
+  return note && note.message && note.message.text ? note.message.text : '';
+}
+
+export function annotationsFromSarif(doc) {
+  const results = resultsOf(doc);
+  const findings = results.map((result) => {
+    const loc = result && result.locations && result.locations[0] && result.locations[0].physicalLocation;
+    return {
+      ruleId: result.ruleId,
+      file: loc && loc.artifactLocation && loc.artifactLocation.uri ? loc.artifactLocation.uri : '',
+      line: loc && loc.region && loc.region.startLine ? loc.region.startLine : 1,
+      level: result.level,
+      message: result.message && result.message.text ? result.message.text : result.ruleId,
+    };
+  });
+  let out = formatGithubOutput(findings);
+  if (scanCouldNotLook(doc))
+    out += formatGithubError(notificationOf(doc) || 'looks-clean could not look (exit 2)');
+  return out;
+}
+
 function resultsOf(doc) {
   return (doc && doc.runs && doc.runs[0] && Array.isArray(doc.runs[0].results))
     ? doc.runs[0].results
@@ -67,8 +107,14 @@ function cell(value) {
 
 export function humanSummary(doc) {
   const results = resultsOf(doc);
+  if (scanCouldNotLook(doc) && !results.length) {
+    const note = notificationOf(doc);
+    return 'looks-clean: scan could not look (exit 2)' + (note ? '\n' + note : '') + '\n';
+  }
   if (!results.length) return 'looks-clean: 0 findings\n';
   const lines = ['looks-clean: ' + results.length + (results.length === 1 ? ' finding' : ' findings')];
+  if (scanCouldNotLook(doc))
+    lines[0] += ' (scan could not look, exit 2)';
   for (const result of results) {
     const rule = result.ruleId || '';
     const severity = result.level || 'warning';
@@ -82,12 +128,24 @@ export function humanSummary(doc) {
 export function markdownSummary(doc) {
   const results = resultsOf(doc);
   const lines = ['## looks-clean', ''];
+  if (scanCouldNotLook(doc) && !results.length) {
+    lines.push('The scan could not look (exit 2). This is not a clean result.');
+    const note = notificationOf(doc);
+    if (note) {
+      lines.push('');
+      lines.push(note);
+    }
+    lines.push('');
+    return lines.join('\n');
+  }
   if (!results.length) {
     lines.push('No findings. The scan completed cleanly.');
     lines.push('');
     return lines.join('\n');
   }
   lines.push(results.length + (results.length === 1 ? ' finding.' : ' findings.'));
+  if (scanCouldNotLook(doc))
+    lines.push('The scan could not look (exit 2).');
   lines.push('');
   lines.push('| Rule | Severity | Location | Message |');
   lines.push('| --- | --- | --- | --- |');

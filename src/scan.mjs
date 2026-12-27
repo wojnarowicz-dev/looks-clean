@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSarif, SARIF_RULES } from './sarif.mjs';
-import { formatGithubOutput } from './github.mjs';
+import { formatGithubOutput, formatGithubError } from './github.mjs';
 import { t } from './lang.mjs';
 import { makeFlag, hasFlag, valueOf, firstPositional } from './args.mjs';
 import { reportNonUtf8, reportUnreadable, unreadableFiles } from './input.mjs';
@@ -46,13 +46,21 @@ if (FORMAT !== 'text' && FORMAT !== 'json' && FORMAT !== 'sarif' && FORMAT !== '
   process.exit(2);
 }
 
+function workspacePath(file) {
+  const abs = path.isAbsolute(file || '')
+    ? file
+    : path.resolve(ROOT || process.cwd(), file || '');
+  const rel = path.relative(process.cwd(), abs);
+  return (rel || file || '').split(path.sep).join('/');
+}
+
 function findingsToAnnotations(findings) {
   return (findings || []).map((f) => {
     const meta = SARIF_RULES[f.rule];
     return {
       rule: f.rule,
       ruleId: meta ? meta.id : 'looks-clean/' + f.rule,
-      file: f.file,
+      file: workspacePath(f.file),
       line: f.line,
       level: meta ? meta.level : 'warning',
       message: f.label || (meta && meta.short) || f.rule,
@@ -115,7 +123,9 @@ function emitStructured(snap, exitCode, notification) {
     return true;
   }
   if (FORMAT === 'github') {
-    if (wrote) process.stdout.write(formatGithubOutput(findingsToAnnotations(findings)));
+    process.stdout.write(formatGithubOutput(findingsToAnnotations(findings)));
+    if (exitCode === 2)
+      process.stdout.write(formatGithubError(notification || t('summaryUnreachableFatal').trim()));
     resultExit(exitCode);
     return true;
   }
