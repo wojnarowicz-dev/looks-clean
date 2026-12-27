@@ -20,40 +20,53 @@ if (exitFlag >= 0) {
 }
 const file = rest[0];
 
+function finish(code) {
+  // Set the code and let stdout drain. An immediate exit can truncate a pipe.
+  process.exitCode = code;
+}
+
 function emitCouldNotLook() {
   const doc = { runs: [{ results: [], invocations: [{ executionSuccessful: false, exitCode: 2 }] }] };
   if (annotationsOnly) {
     process.stdout.write(annotationsFromSarif(doc, 2));
-    process.exit(2);
+    finish(2);
+    return;
   }
   process.stdout.write(humanSummary(doc, 2));
   if (process.env.GITHUB_STEP_SUMMARY)
     writeStepSummary(doc, process.env.GITHUB_STEP_SUMMARY, 2);
-  process.exit(2);
+  finish(2);
 }
 
 if (!file) {
   if (Number(exitCode) === 2) emitCouldNotLook();
-  console.error(t('actionSummaryNeedsPath'));
-  process.exit(2);
-}
+  else {
+    console.error(t('actionSummaryNeedsPath'));
+    finish(2);
+  }
+} else {
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    if (Number(exitCode) === 2) emitCouldNotLook();
+    else {
+      console.error(t('actionSummaryUnreadable', file, err && err.message ? err.message : String(err)));
+      finish(2);
+    }
+    doc = null;
+  }
 
-let doc;
-try {
-  doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-} catch (err) {
-  if (Number(exitCode) === 2) emitCouldNotLook();
-  console.error(t('actionSummaryUnreadable', file, err && err.message ? err.message : String(err)));
-  process.exit(2);
+  if (doc) {
+    const failed = scanCouldNotLook(doc, exitCode);
+    if (annotationsOnly) {
+      process.stdout.write(annotationsFromSarif(doc, exitCode));
+      finish(failed ? 2 : 0);
+    } else {
+      process.stdout.write(humanSummary(doc, exitCode));
+      if (process.env.GITHUB_STEP_SUMMARY)
+        writeStepSummary(doc, process.env.GITHUB_STEP_SUMMARY, exitCode);
+      finish(failed ? 2 : 0);
+    }
+  }
 }
-
-const failed = scanCouldNotLook(doc, exitCode);
-if (annotationsOnly) {
-  process.stdout.write(annotationsFromSarif(doc, exitCode));
-  process.exit(failed ? 2 : 0);
-}
-
-process.stdout.write(humanSummary(doc, exitCode));
-if (process.env.GITHUB_STEP_SUMMARY)
-  writeStepSummary(doc, process.env.GITHUB_STEP_SUMMARY, exitCode);
-process.exit(failed ? 2 : 0);

@@ -553,7 +553,21 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     'action must lowercase format the same way the CLI does');
   assert.equal(/grep -c .*\|\| echo 0/.test(action), false,
     'grep -c already prints 0 on no match; || echo 0 would append a second line');
+  assert.match(action, /if \[ -f "\$SARIF_PATH" \]; then/,
+    'summary must use this run\'s SARIF path even when sarif-file is empty');
+  assert.equal(/INPUT_FORMAT" = "json" \] && \[ "\$EXIT_CODE" -ne 2 \]/.test(action), false,
+    'json findings-count must still be read when a SARIF write failure exits 2');
+  assert.equal(/INPUT_FORMAT" = "github" \] && \[ "\$EXIT_CODE" -ne 2 \]/.test(action), false,
+    'github findings-count must still be read when a SARIF write failure exits 2');
   console.log('  PASS  action.yml avoids template injection and raw SARIF dump');
+}
+
+{
+  const helper = fs.readFileSync(path.join(ROOT, 'bin', 'action-summary.mjs'), 'utf8');
+  assert.equal(/process\.exit\(/.test(helper), false,
+    'action-summary must set process.exitCode so piped stdout can flush');
+  assert.match(helper, /process\.exitCode\s*=/);
+  console.log('  PASS  action-summary sets exitCode instead of calling process.exit');
 }
 
 {
