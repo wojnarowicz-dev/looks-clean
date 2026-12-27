@@ -104,8 +104,16 @@ function locationOf(result) {
   return uri ? uri + ':' + line : '';
 }
 
+const SUMMARY_ROW_CAP = 50;
+
 function cell(value) {
-  return String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/`/g, '&#96;')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n/g, ' ');
 }
 
 export function humanSummary(doc, exitCode) {
@@ -152,7 +160,8 @@ export function markdownSummary(doc, exitCode) {
   lines.push('');
   lines.push('| Rule | Severity | Location | Message |');
   lines.push('| --- | --- | --- | --- |');
-  for (const result of results) {
+  const shown = results.slice(0, SUMMARY_ROW_CAP);
+  for (const result of shown) {
     lines.push('| ' + [
       cell(result.ruleId || ''),
       cell(result.level || 'warning'),
@@ -160,6 +169,8 @@ export function markdownSummary(doc, exitCode) {
       cell(result.message && result.message.text ? result.message.text : ''),
     ].join(' | ') + ' |');
   }
+  if (results.length > SUMMARY_ROW_CAP)
+    lines.push('...and ' + (results.length - SUMMARY_ROW_CAP) + ' more findings');
   lines.push('');
   return lines.join('\n');
 }

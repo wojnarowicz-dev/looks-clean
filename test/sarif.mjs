@@ -293,6 +293,27 @@ console.log('looks-clean — SARIF 2.1.0 tests');
 }
 
 {
+  const github = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'github',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  const sarif = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'sarif',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(github.status === 0 || github.status === 1, github.stderr);
+  const uris = JSON.parse(sarif.stdout).runs[0].results.map(
+    (result) => result.locations[0].physicalLocation.artifactLocation.uri,
+  );
+  assert.ok(uris.length > 0);
+  assert.ok(uris.every((uri) => uri.startsWith('test/fixtures/project/')),
+    'SARIF URIs must be workspace-relative, got ' + uris.join(', '));
+  const files = [...github.stdout.matchAll(/file=([^,]+)/g)].map((m) => m[1]);
+  assert.deepEqual(files, uris, 'GitHub annotation paths must match SARIF workspace-relative URIs');
+  assert.equal(files.some((file) => file === 'api.js' || file.startsWith('api.js')), false,
+    'scan-root-relative path leaked into annotation: ' + files.join(', '));
+  console.log('  PASS  CLI --format github paths match SARIF for a subdirectory scan');
+}
+
+{
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-github-empty-'));
   const r = spawnSync(process.execPath, [CLI, 'scan', tmpDir, '--lang', 'en', '--format', 'github'], {
     cwd: ROOT,
@@ -470,6 +491,25 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   assert.match(md, /src\/a\.js:12/);
   assert.match(md, /warning/);
 
+  const hostile = buildSarif([
+    { rule: 'swallowed', file: 'src/<x>.js', line: 3, label: 'use `x` | <b>y</b>', anchor: 'fnX' },
+  ], { version: '0.6.0', root: ROOT, baseDir: ROOT });
+  const hostileMd = markdownSummary(hostile);
+  assert.equal(hostileMd.includes('<x>'), false, 'summary must escape < in table cells');
+  assert.equal(hostileMd.includes('<b>'), false, 'summary must escape HTML in table cells');
+  assert.match(hostileMd, /&lt;/);
+  assert.match(hostileMd, /&gt;/);
+  assert.equal(hostileMd.includes('`x`'), false, 'summary must escape backticks in table cells');
+  assert.match(hostileMd, /\\\|/);
+
+  const many = buildSarif(Array.from({ length: 51 }, (_, i) => ({
+    rule: 'swallowed', file: 'src/f' + i + '.js', line: i + 1, label: 'empty catch', anchor: 'fn' + i,
+  })), { version: '0.6.0', root: ROOT, baseDir: ROOT });
+  const manyMd = markdownSummary(many);
+  const rowCount = manyMd.split('\n').filter((line) => line.startsWith('| looks-clean/')).length;
+  assert.equal(rowCount, 50, 'summary table must cap at 50 rows, got ' + rowCount);
+  assert.match(manyMd, /\.\.\.and 1 more findings/);
+
   const summaryFile = path.join(os.tmpdir(), 'lc-step-summary-' + process.pid + '.md');
   fs.writeFileSync(summaryFile, '', 'utf8');
   writeStepSummary(doc, summaryFile);
@@ -493,14 +533,20 @@ console.log('looks-clean — SARIF 2.1.0 tests');
     'run: blocks must read inputs from env, not ${{ inputs.* }}');
   assert.equal(/CLI_FORMAT="github"/.test(action), false,
     'annotations must not override the requested format');
-  assert.match(action, /rm -f "\$INPUT_SARIF_FILE"/,
+  assert.match(action, /rm -f -- "\$INPUT_SARIF_FILE"/,
     'action must delete a leftover SARIF file before scanning');
   assert.match(action, /--annotations/,
     'action must be able to emit annotations without forcing --format github');
-  assert.match(action, /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*\}\}/,
-    'upload-sarif must run with always() when the input is true');
-  assert.match(action, /SARIF file is missing; skipping upload/,
-    'upload-sarif must skip cleanly when the SARIF file does not exist');
+  assert.match(action, /--format" "\$INPUT_FORMAT"/,
+    'action must run the requested format instead of rewriting it to github');
+  assert.match(action, /sarif_ready=\$SARIF_READY/,
+    'action must publish sarif_ready from the scan step');
+  assert.match(action, /SARIF_READY=true/,
+    'action must set sarif_ready only after a successful look');
+  assert.match(action, /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*&&\s*steps\.scan\.outputs\.sarif_ready\s*==\s*'true'\s*\}\}/,
+    'upload-sarif must require a fresh SARIF from exit 0 or 1');
+  assert.equal(/id: sarif-ready/.test(action), false,
+    'upload readiness belongs on the scan step, not a later existence check');
   assert.match(action, /--exit-code/,
     'action must pass the scan exit code into the summary helper');
   assert.match(action, /INPUT_FORMAT=.*toLowerCase|tr '\[:upper:\]' '\[:lower:\]'/,
@@ -587,6 +633,26 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   assert.equal(/no findings/i.test(missingMd), false);
   assert.equal(/cleanly/i.test(missingMd), false);
   assert.match(missingMd, /The scan could not look \(exit 2\)\. This is not a clean result\./);
+
+  const missingPath = path.join(tmpDir, 'does-not-exist');
+  const missingScan = spawnSync(process.execPath, [
+    CLI, 'scan', missingPath, '--lang', 'en', '--format', 'sarif', '--sarif', path.join(tmpDir, 'missing-path.sarif'),
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.equal(missingScan.status, 2, 'missing path must exit 2');
+  const missingPathSummary = path.join(tmpDir, 'missing-path-summary.md');
+  const missingPathReport = spawnSync(process.execPath, [
+    helper, path.join(tmpDir, 'missing-path.sarif'), '--exit-code', '2',
+  ], {
+    cwd: ROOT, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, GITHUB_STEP_SUMMARY: missingPathSummary },
+  });
+  assert.equal(missingPathReport.status, 2);
+  assert.equal(/no findings/i.test(missingPathReport.stdout), false);
+  assert.equal(/cleanly/i.test(missingPathReport.stdout), false);
+  assert.match(missingPathReport.stdout, /could not look \(exit 2\)/);
+  const missingPathMd = fs.readFileSync(missingPathSummary, 'utf8');
+  assert.equal(/no findings/i.test(missingPathMd), false);
+  assert.equal(/cleanly/i.test(missingPathMd), false);
   fs.rmSync(tmpDir, { recursive: true, force: true });
   console.log('  PASS  exit-2 scan summaries never report a clean result');
 }

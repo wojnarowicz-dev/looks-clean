@@ -37,10 +37,13 @@ inputs:
 outputs:
   findings-count:
     description: 'Number of findings detected'
-    value: ${{ steps.run.outputs.findings_count }}
+    value: ${{ steps.scan.outputs.findings_count }}
   sarif-file:
     description: 'Path to the generated SARIF 2.1.0 file'
-    value: ${{ steps.run.outputs.sarif_file }}
+    value: ${{ steps.scan.outputs.sarif_file }}
+  sarif-ready:
+    description: 'True when this run wrote a SARIF file and the scan exited 0 or 1'
+    value: ${{ steps.scan.outputs.sarif_ready }}
 
 runs:
   using: 'composite'
@@ -55,7 +58,7 @@ runs:
         fi
 
     - name: Run looks-clean
-      id: run
+      id: scan
       shell: bash
       env:
         GITHUB_ACTION_PATH: ${{ github.action_path }}
@@ -75,8 +78,8 @@ runs:
         fi
         trap 'rm -f "$OUT_FILE"' EXIT
 
-        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
-          rm -f "$INPUT_SARIF_FILE"
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          rm -f -- "$INPUT_SARIF_FILE"
         fi
 
         ARGS=("scan" "$INPUT_PATH" "--lang" "en" "--format" "$INPUT_FORMAT" "--sarif" "$SARIF_PATH")
@@ -93,11 +96,20 @@ runs:
           done < "$OUT_FILE"
         fi
 
-        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ -f "$SARIF_PATH" ]; then
-          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations "$SARIF_PATH" --exit-code "$EXIT_CODE"
+        SARIF_READY=false
+        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+          SARIF_READY=true
         fi
 
-        if [ -f "$SARIF_PATH" ]; then
+        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ]; then
+          if [ -f "$SARIF_PATH" ]; then
+            node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations "$SARIF_PATH" --exit-code "$EXIT_CODE"
+          elif [ "$EXIT_CODE" -eq 2 ]; then
+            node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations --exit-code 2
+          fi
+        fi
+
+        if [ "$SARIF_READY" = "true" ] || { [ "$EXIT_CODE" -eq 2 ] && [ -f "$SARIF_PATH" ]; }; then
           # action-summary writes the Markdown table when GITHUB_STEP_SUMMARY is set.
           node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" --exit-code "$EXIT_CODE"
         elif [ "$EXIT_CODE" -eq 2 ]; then
@@ -105,17 +117,18 @@ runs:
         fi
 
         FINDINGS_COUNT=0
-        if [ -f "$SARIF_PATH" ]; then
+        if [ "$SARIF_READY" = "true" ]; then
           FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$SARIF_PATH" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "json" ]; then
+        elif [ "$INPUT_FORMAT" = "json" ] && [ "$EXIT_CODE" -ne 2 ]; then
           FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "github" ]; then
+        elif [ "$INPUT_FORMAT" = "github" ] && [ "$EXIT_CODE" -ne 2 ]; then
           FINDINGS_COUNT=$(grep -c '^::warning \|^::error file=' "$OUT_FILE" 2>/dev/null || true)
           FINDINGS_COUNT=${FINDINGS_COUNT:-0}
         fi
 
         echo "findings_count=$FINDINGS_COUNT" >> "$GITHUB_OUTPUT"
         echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
+        echo "sarif_ready=$SARIF_READY" >> "$GITHUB_OUTPUT"
 
         # 0 = clean, 1 = findings, 2 = could not look. Anything else is a crash
         # or a missing runtime and must not be rewritten as success.
@@ -136,22 +149,8 @@ runs:
         fi
         exit "$EXIT_CODE"
 
-    - name: Check SARIF before upload
-      id: sarif-ready
-      if: ${{ always() && inputs.upload-sarif == 'true' }}
-      shell: bash
-      env:
-        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
-      run: |
-        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "ready=false" >> "$GITHUB_OUTPUT"
-          echo "looks-clean: SARIF file is missing; skipping upload."
-        fi
-
     - name: Upload SARIF
-      if: ${{ always() && inputs.upload-sarif == 'true' && steps.sarif-ready.outputs.ready == 'true' }}
+      if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif_ready == 'true' }}
       uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
       with:
         sarif_file: ${{ inputs.sarif-file }}
