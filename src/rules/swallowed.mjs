@@ -36,7 +36,8 @@ export const needsPopulation = false;
 // that trace, and it is the better one.
 const leavesTrace = h =>
   h.effects.usesBinding || h.effects.logs || h.effects.rethrows ||
-  h.effects.assignsErrorTarget || (h.answer && h.answer.kind === 'tagged');
+  h.effects.assignsErrorTarget || (h.answer && h.answer.kind === 'tagged') ||
+  h.effects.handlesFailure;
 
 // An explicit fallback inside a catch block (returning a value, assigning the
 // same target written in try, or continuing an enclosing loop) is handled

@@ -130,6 +130,113 @@ check('neither silence is left uncounted',
     !!hit, hit ? hit.file + ':' + hit.line : 'no swallowed finding on line 3');
 }
 
+// An if (error) branch that returns, redirects, throws, or responds has handled
+// the failure even when it never names the error. The success branch
+// `if (!error)` drops the error and must still be reported. Commented ignore
+// catches, empty cleanup catches, and `.catch(() => {})` stay findings.
+{
+  const branchDir = path.join(TMP, 'error-branch-handled');
+  fs.mkdirSync(branchDir, { recursive: true });
+  fs.writeFileSync(path.join(branchDir, 'redirect.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    redirect('/error');\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'respond.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    return Response.json({ ok: false }, { status: 500 });\n" +
+    "  }\n" +
+    "  return Response.json({ ok: true });\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'return-null.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "  return note;\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'throw.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    throw new Error('save failed');\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'success.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!error) {\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'success-return.js'),
+    "async function loadNote(id) {\n" +
+    "  const { data, error } = await supabase.from('notes').select().eq('id', id);\n" +
+    "  if (!error) {\n" +
+    "    return data;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'ignore-catch.js'),
+    "const fs = require('fs');\n" +
+    "function readOptional(p) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    /* ignore */\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cleanup-catch.js'),
+    "const fs = require('fs');\n" +
+    "function readAndClose(p, handle) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    handle.close();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'empty-guard.js'),
+    "function fetchItems(sb) {\n" +
+    "  return sb.rpc('items').catch(() => {});\n" +
+    "}\n");
+
+  const branches = scan(branchDir);
+  const branchFindings = branches ? branches.snap.findings : [];
+  const swallowedIn = (file) => branchFindings.some(f => f.rule === 'swallowed' && f.file.endsWith(file));
+
+  check('an if (error) branch that redirects is not flagged as swallowed',
+    !!branches && !swallowedIn('redirect.js'),
+    swallowedIn('redirect.js') ? 'flagged redirect.js' : '');
+  check('an if (error) branch that responds with 500 is not flagged as swallowed',
+    !!branches && !swallowedIn('respond.js'),
+    swallowedIn('respond.js') ? 'flagged respond.js' : '');
+  check('an if (error) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('return-null.js'),
+    swallowedIn('return-null.js') ? 'flagged return-null.js' : '');
+  check('an if (error) branch that throws is not flagged as swallowed',
+    !!branches && !swallowedIn('throw.js'),
+    swallowedIn('throw.js') ? 'flagged throw.js' : '');
+  check('an if (!error) success branch that drops the error is still reported',
+    !!branches && swallowedIn('success.js'),
+    swallowedIn('success.js') ? 'success.js' : 'missed if (!error) in success.js');
+  check('an if (!error) success branch that returns data is still reported',
+    !!branches && swallowedIn('success-return.js'),
+    swallowedIn('success-return.js') ? 'success-return.js' : 'missed if (!error) return in success-return.js');
+  check('a commented ignore catch is still flagged as swallowed',
+    !!branches && swallowedIn('ignore-catch.js'),
+    swallowedIn('ignore-catch.js') ? 'ignore-catch.js' : 'missed ignore-catch.js');
+  check('an empty cleanup catch is still flagged as swallowed',
+    !!branches && swallowedIn('cleanup-catch.js'),
+    swallowedIn('cleanup-catch.js') ? 'cleanup-catch.js' : 'missed cleanup-catch.js');
+  check('a .catch(() => {}) guard is still flagged as swallowed',
+    !!branches && swallowedIn('empty-guard.js'),
+    swallowedIn('empty-guard.js') ? 'empty-guard.js' : 'missed empty-guard.js');
+}
+
 // A declaration, a Dart named-argument label, or an unrelated variable spelled
 // `error` is not a read of the failure. A real read of `result.error` is.
 {
@@ -289,6 +396,9 @@ check('neither silence is left uncounted',
     'test/http.js',
     'conformance/protocol.js',
     'benchmark/run.js',
+    'test-suite/protocol.js',
+    'api-test-suite/client.js',
+    'conformance-test-suites/check.js',
   ]) {
     const abs = path.join(nonProdDir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -313,6 +423,15 @@ check('neither silence is left uncounted',
   check('no-timeout does not flag a benchmark script',
     !!nonProd && !hitIn('benchmark/run.js'),
     hitIn('benchmark/run.js') ? 'flagged benchmark/run.js' : '');
+  check('no-timeout does not flag a test-suite directory',
+    !!nonProd && !hitIn('test-suite/protocol.js'),
+    hitIn('test-suite/protocol.js') ? 'flagged test-suite/protocol.js' : '');
+  check('no-timeout does not flag a *-test-suite directory',
+    !!nonProd && !hitIn('api-test-suite/client.js'),
+    hitIn('api-test-suite/client.js') ? 'flagged api-test-suite/client.js' : '');
+  check('no-timeout does not flag a *-test-suites directory',
+    !!nonProd && !hitIn('conformance-test-suites/check.js'),
+    hitIn('conformance-test-suites/check.js') ? 'flagged conformance-test-suites/check.js' : '');
 
   // File paths are stored relative to the scan root. Scanning the conformance
   // directory itself must stay silent: the directory name is no longer a

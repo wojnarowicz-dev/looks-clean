@@ -172,6 +172,47 @@ function sourceMentionsName(stmt, name) {
   return new RegExp('(?:^|[^\\w$])' + escaped + '(?:$|[^\\w$])').test(hay);
 }
 
+/**
+ * True when the `if` takes the success path and therefore drops the error:
+ * `if (!error)`, `if (error == null)`, `if (error === undefined)`.
+ * `if (!res.ok)` is a failure test and is not this shape.
+ */
+function conditionDropsError(cond) {
+  if (!cond) return false;
+  const text = normaliseText(unparenthesise(cond.text));
+  if (/^!\s*\(?\s*(?:[\w$]+\.)*(?:err|error|exception|failure|failed)\b/i.test(text)) return true;
+  if (/(?:[\w$]+\.)*(?:err|error|exception|failure|failed)\s*===?\s*(?:null|undefined|false)\b/i.test(text))
+    return true;
+  if (/^(?:null|undefined|false)\s*===?\s*(?:[\w$]+\.)*(?:err|error|exception|failure|failed)\b/i.test(text))
+    return true;
+  return false;
+}
+
+/**
+ * An `if (error)` body that returns, redirects, throws, or writes a response
+ * has handled the failure even when it never names the error binding.
+ */
+function errorBranchSignalsFailure(body, syn) {
+  if (!body) return false;
+  let found = false;
+  const visit = (n) => {
+    if (found || !n) return;
+    if (n.type === 'return_statement' || syn.RETHROW_TYPES.has(n.type)) {
+      found = true;
+      return;
+    }
+    if (syn.isCall(n)) {
+      const callee = syn.calleeText(n) || '';
+      const tail = callee.split('.').pop();
+      if (/^(redirect|redirectTo)$/i.test(tail)) found = true;
+      if (/^(json|send|sendStatus)$/i.test(tail)) found = true;
+    }
+    for (let i = 0; i < n.childCount; i++) visit(n.child(i));
+  };
+  visit(body);
+  return found;
+}
+
 /** The names an `if` condition tests for failure, or null when it tests nothing of the sort. */
 function errorNamesInCondition(cond, syn) {
   if (!cond) return null;
@@ -303,6 +344,7 @@ export function analyse(tree, file, off = 0, syn) {
             guardedFrom: null, guardedTo: null,
             opNode: null,
             errorNames: names,
+            condition: cond,
           }));
         }
       }
@@ -316,11 +358,14 @@ export function analyse(tree, file, off = 0, syn) {
   }
 
   // ------------------------------------------------------------ handlers
-  function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames }) {
+  function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames, condition }) {
     const binding = param ? syn.bindingText(param) : null;
     const bindings = binding ? [binding] : (errorNames || []).filter(n => n !== '<not ok>');
     const effects = handlerEffects(body, bindings);
     effects.explicitFallback = kind === 'catch' && hasExplicitCatchFallback(node, body);
+    effects.handlesFailure = kind === 'error-branch' &&
+      !conditionDropsError(condition) &&
+      errorBranchSignalsFailure(body, syn);
     return {
       file,
       lang: syn.name,
@@ -363,7 +408,7 @@ export function analyse(tree, file, off = 0, syn) {
   function handlerEffects(body, bindings) {
     const e = {
       usesBinding: false, logs: false, rethrows: false,
-      assignsErrorTarget: false, statements: 0, empty: true,
+      assignsErrorTarget: false, handlesFailure: false, statements: 0, empty: true,
     };
     if (!body) return e;
 

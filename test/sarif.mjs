@@ -523,7 +523,7 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
   assert.match(action, /annotations:/);
   assert.match(action, /upload-sarif:/);
-  assert.match(action, /github\/codeql-action\/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea/);
+  assert.match(action, /github\/codeql-action\/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c/);
   assert.match(action, /GITHUB_STEP_SUMMARY/);
   assert.equal(action.includes('cat "$OUT_FILE"'), false, 'action must not dump captured stdout blindly');
   const runBlocks = [...action.matchAll(/run: \|([\s\S]*?)(?=\n    - |\n*$)/g)].map(m => m[1]).join('\n');
@@ -727,10 +727,314 @@ console.log('looks-clean — SARIF 2.1.0 tests');
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /permissions:\s*\{\}/);
   assert.match(readme, /runs-on:\s*ubuntu-24\.04/);
-  assert.match(readme, /actions\/checkout@v6/);
+  assert.match(readme, /actions\/checkout@d23441a48e516b6c34aea4fa41551a30e30af803/);
   assert.match(readme, /persist-credentials:\s*false/);
   assert.match(readme, /uses:\s*wojnarowicz-dev\/looks-clean@/);
   assert.equal(/path:\s*src/.test(readme.split('## GitHub Action')[1].split('<details>')[0]), false,
     'primary Action snippet must not restate default with: keys');
   console.log('  PASS  SECURITY.md, Dependabot, workflows, and README carry the hardening');
+}
+
+function actionScanScript() {
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  const match = action.match(/    - name: Run looks-clean\n[\s\S]*?      run: \|\n([\s\S]*?)\n    - name: /);
+  assert.ok(match, 'action.yml must contain the scan run block');
+  return match[1].split('\n').map((line) => (line.startsWith('        ') ? line.slice(8) : line)).join('\n');
+}
+
+function runActionScan(overrides = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-action-run-'));
+  const outputFile = path.join(tmp, 'github-output');
+  const summaryFile = path.join(tmp, 'step-summary.md');
+  const runnerTemp = path.join(tmp, 'runner-temp');
+  fs.writeFileSync(outputFile, '');
+  fs.writeFileSync(summaryFile, '');
+  fs.mkdirSync(runnerTemp);
+  const env = {
+    ...process.env,
+    GITHUB_ACTION_PATH: ROOT,
+    GITHUB_OUTPUT: outputFile,
+    GITHUB_STEP_SUMMARY: summaryFile,
+    RUNNER_TEMP: runnerTemp,
+    INPUT_PATH: FIXTURE_PROJECT,
+    INPUT_RULE: '',
+    INPUT_FORMAT: 'sarif',
+    INPUT_SARIF_FILE: path.join(tmp, 'looks-clean.sarif'),
+    INPUT_FAIL_ON_FINDINGS: 'false',
+    INPUT_ANNOTATIONS: 'true',
+    ...overrides,
+  };
+  const r = spawnSync('bash', ['-c', actionScanScript()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+    env,
+  });
+  return { r, tmp, outputFile, summaryFile, runnerTemp, env };
+}
+
+function readActionOutput(outputFile, key) {
+  const text = fs.readFileSync(outputFile, 'utf8');
+  const match = text.match(new RegExp('^' + key + '=(.*)$', 'm'));
+  return match ? match[1] : '';
+}
+
+function writeActionSample() {
+  const sample = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-action-sample-'));
+  fs.writeFileSync(path.join(sample, 'disk.js'), [
+    "import fs from 'node:fs';",
+    'export function load(file) {',
+    '  try {',
+    "    return fs.readFileSync(file, 'utf8');",
+    '  } catch (e) {',
+    '  }',
+    '}',
+    '',
+  ].join('\n'), 'utf8');
+  return sample;
+}
+
+// 11. Round 2: unreadable SARIF must not zero findings-count
+{
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  const start = action.indexOf('        FINDINGS_COUNT=');
+  const end = action.indexOf('        echo "findings_count=$FINDINGS_COUNT"');
+  assert.ok(start >= 0 && end > start, 'action.yml must compute FINDINGS_COUNT before publishing it');
+  const countBlock = action.slice(start, end);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-count-fallback-'));
+  const emptySarif = path.join(tmpDir, 'empty.sarif');
+  const truncatedSarif = path.join(tmpDir, 'truncated.sarif');
+  const jsonOut = path.join(tmpDir, 'out.json');
+  const githubOut = path.join(tmpDir, 'out.github');
+  fs.writeFileSync(emptySarif, '', 'utf8');
+  fs.writeFileSync(truncatedSarif, '{"runs":[', 'utf8');
+
+  const jsonScan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'json',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(jsonScan.status === 0 || jsonScan.status === 1, jsonScan.stderr);
+  fs.writeFileSync(jsonOut, jsonScan.stdout, 'utf8');
+  const jsonFindings = JSON.parse(jsonScan.stdout).findings.length;
+  assert.ok(jsonFindings > 0, 'fixture project must produce findings for the count fallback');
+
+  const githubScan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'github',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(githubScan.status === 0 || githubScan.status === 1, githubScan.stderr);
+  fs.writeFileSync(githubOut, githubScan.stdout, 'utf8');
+
+  const countWith = (sarifPath, format, outFile) => spawnSync('bash', ['-lc',
+    'SARIF_PATH="$1"; OUT_FILE="$2"; INPUT_FORMAT="$3";\n' + countBlock +
+    '\nprintf \'%s\' "$FINDINGS_COUNT"',
+    'count', sarifPath, outFile, format,
+  ], { encoding: 'utf8' });
+
+  for (const [label, sarifPath] of [['empty', emptySarif], ['truncated', truncatedSarif]]) {
+    const jsonCount = countWith(sarifPath, 'json', jsonOut);
+    assert.equal(jsonCount.status, 0, jsonCount.stderr);
+    assert.equal(jsonCount.stdout, String(jsonFindings),
+      label + ' SARIF must not zero json findings-count, got ' + JSON.stringify(jsonCount.stdout));
+
+    const githubCount = countWith(sarifPath, 'github', githubOut);
+    assert.equal(githubCount.status, 0, githubCount.stderr);
+    assert.equal(githubCount.stdout, String(jsonFindings),
+      label + ' SARIF must not zero github findings-count, got ' + JSON.stringify(githubCount.stdout));
+  }
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  unreadable SARIF falls back to json and github findings counts');
+}
+
+{
+  const helper = path.join(ROOT, 'bin', 'action-summary.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-summary-fallback-'));
+  const emptySarif = path.join(tmpDir, 'empty.sarif');
+  const jsonOut = path.join(tmpDir, 'out.json');
+  const githubOut = path.join(tmpDir, 'out.github');
+  fs.writeFileSync(emptySarif, '', 'utf8');
+
+  const jsonScan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'json',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  fs.writeFileSync(jsonOut, jsonScan.stdout, 'utf8');
+  const jsonFindings = JSON.parse(jsonScan.stdout).findings.length;
+
+  const githubScan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'github',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  fs.writeFileSync(githubOut, githubScan.stdout, 'utf8');
+
+  const jsonSummary = path.join(tmpDir, 'json-summary.md');
+  const jsonReport = spawnSync(process.execPath, [
+    helper, emptySarif, '--exit-code', String(jsonScan.status),
+    '--fallback-json', jsonOut, '--summary-only',
+  ], {
+    cwd: ROOT, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, GITHUB_STEP_SUMMARY: jsonSummary },
+  });
+  assert.equal(jsonReport.status, 0, jsonReport.stderr);
+  const jsonMd = fs.readFileSync(jsonSummary, 'utf8');
+  assert.match(jsonMd, new RegExp(jsonFindings + ' finding'));
+  assert.equal(/0 findings|No findings/i.test(jsonMd), false,
+    'unreadable SARIF must not summarise json findings as zero: ' + jsonMd);
+
+  const githubSummary = path.join(tmpDir, 'github-summary.md');
+  const githubReport = spawnSync(process.execPath, [
+    helper, emptySarif, '--exit-code', String(githubScan.status),
+    '--fallback-github', githubOut,
+  ], {
+    cwd: ROOT, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, GITHUB_STEP_SUMMARY: githubSummary },
+  });
+  assert.equal(githubReport.status, 0, githubReport.stderr);
+  const githubMd = fs.readFileSync(githubSummary, 'utf8');
+  assert.match(githubMd, new RegExp(jsonFindings + ' finding'));
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  unreadable SARIF falls back to json and github step summaries');
+}
+
+// 12. Empty sarif-file must not leave a temp SARIF behind
+{
+  const sample = writeActionSample();
+  const run = runActionScan({
+    INPUT_PATH: sample,
+    INPUT_FORMAT: 'json',
+    INPUT_SARIF_FILE: '',
+    INPUT_ANNOTATIONS: 'false',
+    INPUT_RULE: 'swallowed',
+  });
+  assert.ok(run.r.status === 0 || run.r.status === 1, run.r.stderr + run.r.stdout);
+  const leftovers = fs.readdirSync(run.runnerTemp).filter((name) => name.startsWith('looks-clean-sarif.'));
+  fs.rmSync(run.tmp, { recursive: true, force: true });
+  fs.rmSync(sample, { recursive: true, force: true });
+  assert.deepEqual(leftovers, [], 'sarif-file empty must not leave looks-clean-sarif.* in RUNNER_TEMP');
+  console.log('  PASS  empty sarif-file removes the temporary SARIF report');
+}
+
+{
+  const sample = writeActionSample();
+  const named = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-named-sarif-'));
+  const sarifPath = path.join(named, 'kept.sarif');
+  const run = runActionScan({
+    INPUT_PATH: sample,
+    INPUT_FORMAT: 'sarif',
+    INPUT_SARIF_FILE: sarifPath,
+    INPUT_ANNOTATIONS: 'false',
+    INPUT_RULE: 'swallowed',
+  });
+  assert.ok(run.r.status === 0 || run.r.status === 1, run.r.stderr + run.r.stdout);
+  assert.equal(fs.existsSync(sarifPath), true, 'a user-named sarif-file must be kept');
+  fs.rmSync(run.tmp, { recursive: true, force: true });
+  fs.rmSync(named, { recursive: true, force: true });
+  fs.rmSync(sample, { recursive: true, force: true });
+  console.log('  PASS  a user-named sarif-file is not deleted after the step');
+}
+
+// 13. format json stdout stays parseable JSON
+{
+  const sample = writeActionSample();
+  const run = runActionScan({
+    INPUT_PATH: sample,
+    INPUT_FORMAT: 'json',
+    INPUT_ANNOTATIONS: 'true',
+    INPUT_RULE: 'swallowed',
+  });
+  assert.ok(run.r.status === 0 || run.r.status === 1, run.r.stderr + run.r.stdout);
+  let parsed;
+  try {
+    parsed = JSON.parse(run.r.stdout);
+  } catch (err) {
+    fs.rmSync(run.tmp, { recursive: true, force: true });
+    fs.rmSync(sample, { recursive: true, force: true });
+    assert.fail('format json Action stdout must parse as JSON: ' + err.message + '\n' + run.r.stdout);
+  }
+  assert.ok(Array.isArray(parsed.findings), 'json stdout must contain findings');
+  assert.ok(parsed.findings.length > 0, 'sample scan must report findings');
+  const summary = fs.readFileSync(run.summaryFile, 'utf8');
+  fs.rmSync(run.tmp, { recursive: true, force: true });
+  fs.rmSync(sample, { recursive: true, force: true });
+  assert.match(summary, /\| Rule \| Severity \| Location \| Message \|/);
+  console.log('  PASS  Action stdout for format json is pure JSON and still writes the step summary');
+}
+
+{
+  const helper = path.join(ROOT, 'bin', 'action-summary.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-summary-only-'));
+  const sarifPath = path.join(tmpDir, 'out.sarif');
+  const summaryPath = path.join(tmpDir, 'summary.md');
+  const scan = spawnSync(process.execPath, [
+    CLI, 'scan', FIXTURE_PROJECT, '--config', GOLDEN_CONFIG, '--lang', 'en', '--format', 'sarif', '--sarif', sarifPath,
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(scan.status === 0 || scan.status === 1);
+  const quiet = spawnSync(process.execPath, [helper, sarifPath, '--summary-only'], {
+    cwd: ROOT, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+  });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.equal(quiet.stdout, '', 'summary-only must not print the human summary to stdout');
+  assert.match(fs.readFileSync(summaryPath, 'utf8'), /\| Rule \| Severity \| Location \| Message \|/);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('  PASS  action-summary --summary-only writes the step summary without stdout');
+}
+
+// 14. helpUri anchors
+{
+  const reference = fs.readFileSync(path.join(ROOT, 'docs', 'reference.md'), 'utf8');
+  const expected = {
+    swallowed: 'rule-swallowed',
+    'default-on-error': 'rule-default-on-error',
+    'no-timeout': 'rule-no-timeout',
+    'same-answer': 'rule-same-answer',
+  };
+  for (const [name, anchor] of Object.entries(expected)) {
+    const meta = SARIF_RULES[name];
+    assert.ok(meta.helpUri.endsWith('#' + anchor), name + ' helpUri must end with #' + anchor);
+    assert.match(meta.help.markdown, new RegExp('docs/reference\\.md#' + anchor));
+    assert.match(reference, new RegExp('<a id="' + anchor + '"></a>'));
+  }
+  const doc = buildSarif([
+    { rule: 'swallowed', file: 'src/a.js', line: 12, label: 'empty catch', anchor: 'fnA' },
+    { rule: 'default-on-error', file: 'src/b.js', line: 45, label: 'returns []', anchor: 'fnB' },
+    { rule: 'no-timeout', file: 'src/c.js', line: 8, label: 'fetch without timeout', anchor: 'fnC' },
+    { rule: 'same-answer', file: 'src/d.js', line: 3, label: 'same []', anchor: 'fnD' },
+  ], { version: '0.6.0', root: ROOT, baseDir: ROOT });
+  for (const rule of doc.runs[0].tool.driver.rules) {
+    const anchor = rule.helpUri.split('#')[1];
+    assert.ok(anchor, rule.id + ' helpUri must carry a fragment');
+    assert.match(rule.helpUri, /#/);
+    assert.match(reference, new RegExp('<a id="' + anchor + '"></a>'),
+      rule.id + ' helpUri anchor must exist in docs/reference.md');
+  }
+  console.log('  PASS  SARIF helpUri values point at per-rule reference anchors');
+}
+
+// 15. workflow Actions are SHA-pinned
+{
+  const checkout = 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803';
+  const setup = 'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38';
+  const upload = 'github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c';
+  for (const file of [
+    '.github/workflows/ci.yml',
+    '.github/workflows/action.yml',
+    '.github/workflows/release.yml',
+    'README.md',
+    'docs/reference.md',
+  ]) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    if (text.includes('actions/checkout@'))
+      assert.match(text, new RegExp(checkout.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+        file + ' must pin actions/checkout to the v6.1.0 SHA');
+    if (text.includes('actions/setup-node@'))
+      assert.match(text, new RegExp(setup.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+        file + ' must pin actions/setup-node to the v6.5.0 SHA');
+    assert.equal(/actions\/checkout@v\d/.test(text), false, file + ' must not float actions/checkout');
+    assert.equal(/actions\/setup-node@v\d/.test(text), false, file + ' must not float actions/setup-node');
+  }
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  assert.match(action, new RegExp(upload.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(action, /# v4\.39\.7/);
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.match(readme, /uses:\s*wojnarowicz-dev\/looks-clean@main/);
+  console.log('  PASS  workflow Actions are pinned to commit SHAs');
 }

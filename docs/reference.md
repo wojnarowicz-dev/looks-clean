@@ -169,10 +169,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - run: npx looks-clean scan .
@@ -544,6 +544,11 @@ cited line. The full record is in `test/precision.json`.
 
 ## The four rules
 
+<a id="rule-swallowed"></a>
+<a id="rule-default-on-error"></a>
+<a id="rule-no-timeout"></a>
+<a id="rule-same-answer"></a>
+
 | # | rule | needs neighbours | what it finds |
 |---|------|------------------|----------------|
 | 1 | `swallowed` | no — the weakest | a handler that swallows the failure with no log and no trace in the interface |
@@ -854,7 +859,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - uses: wojnarowicz-dev/looks-clean@main
