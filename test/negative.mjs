@@ -322,6 +322,20 @@ check('neither silence is left uncounted',
     "    return note;\n" +
     "  }\n" +
     "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nullable-compare.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error == nullable) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'null-success.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error == null) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
 
   const branches = scan(branchDir);
   const branchFindings = branches ? branches.snap.findings : [];
@@ -405,6 +419,12 @@ check('neither silence is left uncounted',
   check('an if (!(error)) success branch that returns is still reported',
     !!branches && swallowedIn('paren-negation.js'),
     swallowedIn('paren-negation.js') ? 'paren-negation.js' : 'missed paren-negation.js');
+  check('an if (error == nullable) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('nullable-compare.js'),
+    swallowedIn('nullable-compare.js') ? 'flagged nullable-compare.js' : '');
+  check('an if (error == null) success branch that returns is still reported',
+    !!branches && swallowedIn('null-success.js'),
+    swallowedIn('null-success.js') ? 'null-success.js' : 'missed null-success.js');
 }
 
 // A declaration, a Dart named-argument label, or an unrelated variable spelled

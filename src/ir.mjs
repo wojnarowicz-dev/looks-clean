@@ -185,7 +185,7 @@ const ERROR_IDENT = '(?:[\\w$]+\\.)*(?:err|error|exception|failure|failed)';
 function conditionDropsError(cond) {
   if (!cond) return false;
   const text = normaliseText(unparenthesise(cond.text));
-  const absent = '(?:null|undefined|false)';
+  const absent = '(?:null|undefined|false)\\b';
   const bound = '(?:^|&&|\\|\\||\\()';
   if (new RegExp('!\\(?' + ERROR_IDENT + '\\b===?' + absent + '\\)?', 'i').test(text))
     return false;
