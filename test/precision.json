@@ -1003,7 +1003,7 @@
       "language": "java",
       "toolVersion": "0.1.0",
       "commit": "9186236",
-      "material": "VideoAnalyzer before its commit 6bf5971 — 21 files of one directory, not the author's own code but the author's own product",
+      "material": "sample-java-app before its commit 6bf5971 — 21 files of one directory, not the author's own code but the author's own product",
       "run": "scan <that directory> --config test/fixtures/golden.config.json, default layer and minpop, no other flags",
       "reported": 89,
       "method": "TWO SAMPLES OF TWENTY, KEPT APART. The first is drawn at random, because a reader runs the tool and reads the whole list, not its top; the second is the first twenty in the printed order, which is how the JavaScript measurements were taken, so the two methods can be compared rather than averaged.",
