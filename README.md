@@ -108,27 +108,9 @@ with the package:
 
 ## GitHub Action
 
-Copy this into `.github/workflows/looks-clean.yml`. Exit `1` fails the job;
+Copy this into `.github/workflows/looks-clean.yml`. The composite action writes
+SARIF 2.1.0 for GitHub Code Scanning (Security tab). Exit `1` fails the job;
 exit `2` means the scan could not look, and that is not a clean result.
-
-```yaml
-name: looks-clean
-on:
-  push:
-  pull_request:
-jobs:
-  scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npx looks-clean scan .
-```
-
-SARIF 2.1.0 for GitHub Code Scanning, using the composite action in this
-repository:
 
 ```yaml
 name: Silent Failure Audit
@@ -153,6 +135,24 @@ jobs:
         if: always()
         with:
           sarif_file: looks-clean.sarif
+```
+
+Alternatively, run the CLI with npx:
+
+```yaml
+name: looks-clean
+on:
+  push:
+  pull_request:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx looks-clean scan .
 ```
 
 ```bash
