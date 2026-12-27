@@ -259,6 +259,76 @@ check('neither silence is left uncounted',
       : 'no swallowed finding on line 4');
 }
 
+// A test file, a protocol conformance suite and a benchmark script are not
+// production layers. Their fetch calls are shaped by the case under test or by
+// the measurement, so a missing deadline beside neighbours that have one is
+// not a deviation. The same shape in production source is still a finding:
+// silencing the false alarm must not silence the real case next to it.
+//
+// The scan pins excludeDefaults off, the same way the rest of this layer does,
+// so the files are actually read. A default run already skips `test/`; the
+// question here is whether `no-timeout` still reports a site it has opened.
+{
+  const mixedFetches =
+    "async function withLimit(url) {\n" +
+    "  return fetch(url, { signal: AbortSignal.timeout(8000) });\n" +
+    "}\n" +
+    "async function alsoLimited(url) {\n" +
+    "  return fetch(url, { signal: AbortSignal.timeout(8000) });\n" +
+    "}\n" +
+    "async function stillLimited(url) {\n" +
+    "  return fetch(url, { signal: AbortSignal.timeout(8000) });\n" +
+    "}\n" +
+    "async function bare(url) {\n" +
+    "  return fetch(url);\n" +
+    "}\n";
+
+  const nonProdDir = path.join(TMP, 'nonprod');
+  for (const rel of [
+    'src/client.js',
+    'test/http.js',
+    'conformance/protocol.js',
+    'benchmark/run.js',
+  ]) {
+    const abs = path.join(nonProdDir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, mixedFetches);
+  }
+
+  const nonProd = scan(nonProdDir);
+  const timeoutHits = nonProd
+    ? nonProd.snap.findings.filter(f => f.rule === 'no-timeout')
+    : [];
+  const hitIn = file => timeoutHits.some(f => f.file.replace(/\\/g, '/').endsWith(file));
+
+  check('no-timeout still fires on a production fetch with no deadline',
+    !!nonProd && hitIn('src/client.js'),
+    hitIn('src/client.js') ? 'src/client.js' : 'no no-timeout finding in src/client.js');
+  check('no-timeout does not flag a test file',
+    !!nonProd && !hitIn('test/http.js'),
+    hitIn('test/http.js') ? 'flagged test/http.js' : '');
+  check('no-timeout does not flag a conformance suite',
+    !!nonProd && !hitIn('conformance/protocol.js'),
+    hitIn('conformance/protocol.js') ? 'flagged conformance/protocol.js' : '');
+  check('no-timeout does not flag a benchmark script',
+    !!nonProd && !hitIn('benchmark/run.js'),
+    hitIn('benchmark/run.js') ? 'flagged benchmark/run.js' : '');
+
+  // File paths are stored relative to the scan root. Scanning the conformance
+  // directory itself must stay silent: the directory name is no longer a
+  // segment of `protocol.js`, and that must not put the suite back into the
+  // production population.
+  const conformanceRoot = scan(path.join(nonProdDir, 'conformance'));
+  const conformanceRootHits = conformanceRoot
+    ? conformanceRoot.snap.findings.filter(f => f.rule === 'no-timeout')
+    : [];
+  check('no-timeout does not flag a conformance suite scanned as the root',
+    !!conformanceRoot && conformanceRootHits.length === 0,
+    conformanceRootHits.length
+      ? conformanceRootHits.map(f => f.file + ':' + f.line).join(', ')
+      : '');
+}
+
 // ---------------------------------------------------------------- the controls
 //
 // A tool that has stopped matching anything passes everything above.

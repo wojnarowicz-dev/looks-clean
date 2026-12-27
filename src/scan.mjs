@@ -173,7 +173,7 @@ const files = collectFiles(ROOT, cfg);
 const ir = await readProject(files, ROOT, { includeGenerated: hasFlag(argv, 'include-generated') });
 
 // ------------------------------------------------------------------ rules
-const ctx = { minpop: MINPOP, layerMode: LAYER };
+const ctx = { minpop: MINPOP, layerMode: LAYER, root: ROOT };
 const findings = [];
 const skipped = [];
 const perRule = new Map();

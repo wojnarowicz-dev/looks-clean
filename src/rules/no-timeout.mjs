@@ -22,18 +22,56 @@
 // without, is a real inconsistency. Grouping by exact callee text instead would
 // leave every group with one member, and the rule would find nothing while
 // saying nothing — which is the failure this whole tool is named after.
+import path from 'node:path';
 import { t } from '../lang.mjs';
 import { groupPeers, layerLabel } from '../layer.mjs';
 
 export const id = 'no-timeout';
 export const needsPopulation = true;
 
+// TEST, CONFORMANCE AND BENCHMARK FILES ARE NOT PRODUCTION LAYERS.
+//
+// A default run already skips `test/`, `*.test.*` and `*.spec.*` while reading,
+// because a test file's shape is dictated by what each test is testing. Protocol
+// conformance suites and benchmark scripts often sit outside those names, and a
+// scan that turns the defaults off reads test code too. In all three, a fetch
+// with no deadline is usually the case under measurement, not a neighbour that
+// forgot the convention the rest of the file keeps. Production HTTP calls stay
+// in the population and are still reported.
+const NON_PRODUCTION_DIR = /^(?:tests?|spec|__tests__|conformance(?:-tests)?|benchmarks?|bench)$/i;
+const NON_PRODUCTION_FILE = /\.(?:test|spec|bench)\.[^.]+$/i;
+const BENCHMARK_SCRIPT = /^(?:benchmark|bench)\.[^.]+$/i;
+
+function isNonProductionPath(file, root) {
+  // Reads store `file` relative to the scan root, so a directory named
+  // `conformance` is visible only when it sits below that root. Scanning the
+  // directory itself, or `scan .` from inside it, leaves the same files as
+  // `protocol.js`. The resolved root's own name is the missing segment.
+  //
+  // Parent segments of the root are not consulted. This repository's planted
+  // production fixture lives under `test/fixtures/project`, and a scan of that
+  // directory must still report the unguarded fetch in `net.js`.
+  if (root) {
+    const rootBase = path.basename(path.resolve(String(root)));
+    if (NON_PRODUCTION_DIR.test(rootBase)) return true;
+  }
+  const parts = String(file || '').replace(/\\/g, '/').split('/').filter(Boolean);
+  if (!parts.length) return false;
+  const base = parts[parts.length - 1];
+  if (parts.slice(0, -1).some(dir => NON_PRODUCTION_DIR.test(dir))) return true;
+  return NON_PRODUCTION_FILE.test(base) || BENCHMARK_SCRIPT.test(base);
+}
+
 export function run(ir, ctx) {
   // `parse` and `storage` are excluded: JSON.parse and localStorage.getItem are
   // synchronous and cannot hang, so a "missing timeout" on them would be a
   // finding about nothing. Keeping them in would inflate every population they
   // touched and weaken the real ones.
-  const candidates = ir.reads.filter(r => r.family !== 'parse' && r.family !== 'storage');
+  //
+  // Non-production paths are excluded for the same reason a default run does
+  // not read test directories: they are not a layer this rule can compare.
+  const candidates = ir.reads.filter(r =>
+    r.family !== 'parse' && r.family !== 'storage' && !isNonProductionPath(r.file, ctx.root));
 
   const { peersOf } = groupPeers(candidates, {
     keyOf: r => r.lang + ' ' + r.family,
