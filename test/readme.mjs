@@ -801,16 +801,16 @@ for (const [refFile, lang] of REFERENCES) {
     .map(line => line.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
   const freshSet = new Set(freshLines);
   const wrapped = new Set();
-  // A wrap is allowed only when neighbouring picture lines rebuild neighbouring
-  // scan lines exactly. A substring, or a picture line that merely contains a
-  // short scan line such as "FIX", is not a match.
+  // A wrap is allowed only when neighbouring picture lines rebuild one or more
+  // neighbouring scan lines exactly. A substring, or a picture line that merely
+  // contains a short scan line such as "FIX", is not a match.
   for (let i = 0; i < svgBody.length; i++) {
     if (freshSet.has(svgBody[i])) continue;
     for (const svgSpan of [2, 3]) {
       for (let s = Math.max(0, i - svgSpan + 1); s <= i && s + svgSpan <= svgBody.length; s++) {
         const pictured = collapse(svgBody.slice(s, s + svgSpan).join(' '));
         for (let f = 0; f < freshLines.length; f++) {
-          for (const freshSpan of [2, 3]) {
+          for (const freshSpan of [1, 2, 3]) {
             if (f + freshSpan > freshLines.length) continue;
             if (collapse(freshLines.slice(f, f + freshSpan).join(' ')) === pictured)
               for (let k = s; k < s + svgSpan; k++) wrapped.add(k);
