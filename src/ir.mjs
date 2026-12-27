@@ -172,6 +172,86 @@ function sourceMentionsName(stmt, name) {
   return new RegExp('(?:^|[^\\w$])' + escaped + '(?:$|[^\\w$])').test(hay);
 }
 
+const ERROR_IDENT = '(?:[\\w$]+\\.)*(?:err|error|exception|failure|failed)';
+
+/**
+ * True when the `if` takes the success path and therefore drops the error:
+ * `if (!error)`, `if (!(error))`, `if (ready && !error)`, `if (error == null)`,
+ * `if (ready && (error == null))`, `if (!(error != null))`.
+ * `if (!error.ok)`, `if (!error?.ok)`, `if (!error['ok'])`,
+ * `if (!(error == null))`, and `if (!res.ok)` are failure tests and are not
+ * this shape.
+ */
+function conditionDropsError(cond) {
+  if (!cond) return false;
+  const text = normaliseText(unparenthesise(cond.text));
+  const absent = '(?:null|undefined|false)(?:as[A-Za-z_$][\\w$]*)?\\b';
+  const absentAtom = '\\(?' + absent + '\\)?';
+  const bound = '(?:^|&&|\\|\\||\\()';
+  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b===?' + absentAtom, 'i').test(text))
+    return false;
+  if (new RegExp('!\\(?' + absentAtom + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
+    return false;
+  if (new RegExp('!\\(?' + ERROR_IDENT + '\\b!==?' + absentAtom, 'i').test(text))
+    return true;
+  if (new RegExp('!\\(?' + absentAtom + '!==?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
+    return true;
+  if (new RegExp(bound + '!\\(?' + ERROR_IDENT + '\\b\\)?(?!\\.|\\?\\.|\\[|===?|!==?)', 'i').test(text))
+    return true;
+  if (new RegExp(bound + '\\(?' + ERROR_IDENT + '\\b===?' + absentAtom, 'i').test(text))
+    return true;
+  if (new RegExp(bound + '\\(?' + absentAtom + '===?' + ERROR_IDENT + '\\b\\)?', 'i').test(text))
+    return true;
+  return false;
+}
+
+function responseCallee(callee) {
+  let text = String(callee || '').replace(/\?\./g, '.').replace(/!/g, '');
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(/\([^()]*\)/g, '');
+  } while (text !== prev);
+  return text;
+}
+
+function isHttpResponseCall(callee) {
+  const text = responseCallee(callee);
+  const tail = text.split('.').pop();
+  if (/^(redirect|redirectTo)$/i.test(tail)) return true;
+  if (!/^(json|send|sendStatus)$/i.test(tail)) return false;
+  if (/^(Response|NextResponse)\.json$/i.test(text)) return true;
+  return /(?:^|\.)(?:res|response|reply|ctx)(?:\.[A-Za-z_$][\w$]*)*\.(?:json|send|sendStatus)$/i.test(text);
+}
+
+function walkHandlerBody(root, syn, fn) {
+  if (!root) return;
+  fn(root);
+  for (let i = 0; i < root.childCount; i++) {
+    const ch = root.child(i);
+    if (syn.FUNCTION_TYPES.has(ch.type)) continue;
+    if (ch.type === 'catch_clause' || syn.isHandlerBody(ch)) continue;
+    walkHandlerBody(ch, syn, fn);
+  }
+}
+
+/**
+ * An `if (error)` body that returns, redirects, throws, or writes a response
+ * has handled the failure even when it never names the error binding.
+ * Nested functions and nested handlers do not count: a return inside a
+ * callback is not the outer branch answering the failure.
+ */
+function errorBranchSignalsFailure(body, syn) {
+  if (!body) return false;
+  let found = false;
+  walkHandlerBody(body, syn, (n) => {
+    if (found) return;
+    if (n.type === 'return_statement' || syn.RETHROW_TYPES.has(n.type)) found = true;
+    if (syn.isCall(n) && isHttpResponseCall(syn.calleeText(n))) found = true;
+  });
+  return found;
+}
+
 /** The names an `if` condition tests for failure, or null when it tests nothing of the sort. */
 function errorNamesInCondition(cond, syn) {
   if (!cond) return null;
@@ -303,6 +383,7 @@ export function analyse(tree, file, off = 0, syn) {
             guardedFrom: null, guardedTo: null,
             opNode: null,
             errorNames: names,
+            condition: cond,
           }));
         }
       }
@@ -316,11 +397,14 @@ export function analyse(tree, file, off = 0, syn) {
   }
 
   // ------------------------------------------------------------ handlers
-  function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames }) {
+  function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames, condition }) {
     const binding = param ? syn.bindingText(param) : null;
     const bindings = binding ? [binding] : (errorNames || []).filter(n => n !== '<not ok>');
     const effects = handlerEffects(body, bindings);
     effects.explicitFallback = kind === 'catch' && hasExplicitCatchFallback(node, body);
+    effects.handlesFailure = kind === 'error-branch' &&
+      !conditionDropsError(condition) &&
+      errorBranchSignalsFailure(body, syn);
     return {
       file,
       lang: syn.name,
@@ -363,7 +447,7 @@ export function analyse(tree, file, off = 0, syn) {
   function handlerEffects(body, bindings) {
     const e = {
       usesBinding: false, logs: false, rethrows: false,
-      assignsErrorTarget: false, statements: 0, empty: true,
+      assignsErrorTarget: false, handlesFailure: false, statements: 0, empty: true,
     };
     if (!body) return e;
 

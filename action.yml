@@ -72,11 +72,14 @@ runs:
         set +e
         INPUT_FORMAT="$(printf '%s' "$INPUT_FORMAT" | tr '[:upper:]' '[:lower:]')"
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-output.XXXXXX")"
+        TEMP_SARIF=""
+        TEMP_JSON=""
         SARIF_PATH="$INPUT_SARIF_FILE"
         if [ -z "$SARIF_PATH" ]; then
-          SARIF_PATH="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-sarif.XXXXXX")"
+          TEMP_SARIF="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-sarif.XXXXXX")"
+          SARIF_PATH="$TEMP_SARIF"
         fi
-        trap 'rm -f "$OUT_FILE"' EXIT
+        trap 'rm -f "$OUT_FILE" "$TEMP_SARIF" "$TEMP_JSON"' EXIT
 
         if [ -n "$INPUT_SARIF_FILE" ]; then
           rm -f -- "$INPUT_SARIF_FILE"
@@ -96,36 +99,84 @@ runs:
           done < "$OUT_FILE"
         fi
 
+        SARIF_READABLE=false
+        if [ -f "$SARIF_PATH" ]; then
+          if node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if (!Array.isArray(d?.runs?.[0]?.results)) process.exit(1);" "$SARIF_PATH" 2>/dev/null; then
+            SARIF_READABLE=true
+          fi
+        fi
+
+        # Upload only a named, parseable SARIF. Existence alone is not enough:
+        # an empty or truncated write would make upload-sarif fail.
         SARIF_READY=false
-        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ -n "$INPUT_SARIF_FILE" ] && [ "$SARIF_READABLE" = true ]; then
           SARIF_READY=true
         fi
 
-        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ]; then
-          if [ -f "$SARIF_PATH" ]; then
+        # format sarif and format text leave neither JSON nor GitHub stdout.
+        # When the SARIF file is missing or unreadable, rescan as JSON into a
+        # temp file so findings-count and the step summary still see the real
+        # findings. A failed --sarif write exits 2 after the scan already found
+        # them, so exit 2 uses the same fallback. The fallback must not print
+        # to stdout or flip sarif_ready.
+        FALLBACK_JSON=""
+        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ] || [ "$EXIT_CODE" -eq 2 ]; } && [ "$SARIF_READABLE" != true ]; then
+          if [ "$INPUT_FORMAT" = "sarif" ] || [ "$INPUT_FORMAT" = "text" ]; then
+            TEMP_JSON="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-json.XXXXXX")"
+            FALLBACK_ARGS=("scan" "$INPUT_PATH" "--lang" "en" "--format" "json")
+            if [ -n "$INPUT_RULE" ]; then
+              FALLBACK_ARGS+=("--rule" "$INPUT_RULE")
+            fi
+            node "$GITHUB_ACTION_PATH/bin/looks-clean.mjs" "${FALLBACK_ARGS[@]}" > "$TEMP_JSON"
+            FALLBACK_JSON="$TEMP_JSON"
+          fi
+        fi
+
+        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ]; then
+          if [ "$SARIF_READABLE" = true ]; then
             node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations "$SARIF_PATH" --exit-code "$EXIT_CODE"
           elif [ "$EXIT_CODE" -eq 2 ]; then
             node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations --exit-code 2
           fi
         fi
 
-        if [ -f "$SARIF_PATH" ]; then
+        SUMMARY_FLAGS=(--exit-code "$EXIT_CODE")
+        if [ "$INPUT_FORMAT" = "json" ]; then
+          SUMMARY_FLAGS+=(--summary-only)
+        fi
+
+        if [ "$SARIF_READABLE" = true ]; then
           # action-summary writes the Markdown table when GITHUB_STEP_SUMMARY is set.
           # Use SARIF_PATH, not SARIF_READY: an empty sarif-file still writes a temp report.
-          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" --exit-code "$EXIT_CODE"
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}"
+        elif [ "$INPUT_FORMAT" = "json" ] && [ -f "$OUT_FILE" ]; then
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}" --fallback-json "$OUT_FILE"
+        elif [ "$INPUT_FORMAT" = "github" ] && [ -f "$OUT_FILE" ]; then
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}" --fallback-github "$OUT_FILE"
+        elif [ -n "$FALLBACK_JSON" ] && [ -f "$FALLBACK_JSON" ]; then
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}" --fallback-json "$FALLBACK_JSON"
+        elif [ -f "$SARIF_PATH" ]; then
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}"
         elif [ "$EXIT_CODE" -eq 2 ]; then
           node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --exit-code 2
         fi
 
-        FINDINGS_COUNT=0
+        FINDINGS_COUNT=
+        # An empty sarif-file still creates SARIF_PATH with mktemp. A failed
+        # write can leave that file empty or partial, so parse success decides
+        # whether the count comes from SARIF, json/github stdout, or the
+        # sarif/text JSON fallback.
         if [ -f "$SARIF_PATH" ]; then
-          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log((d.runs && d.runs[0] && d.runs[0].results ? d.runs[0].results.length : 0));" "$SARIF_PATH" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "json" ]; then
-          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
-        elif [ "$INPUT_FORMAT" = "github" ]; then
-          FINDINGS_COUNT=$(grep -c '^::warning \|^::error file=' "$OUT_FILE" 2>/dev/null || true)
-          FINDINGS_COUNT=${FINDINGS_COUNT:-0}
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if (!d.runs || !d.runs[0] || !Array.isArray(d.runs[0].results)) process.exit(1); console.log(d.runs[0].results.length);" "$SARIF_PATH" 2>/dev/null) || FINDINGS_COUNT=
         fi
+        if [ -z "$FINDINGS_COUNT" ] && [ "$INPUT_FORMAT" = "json" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
+        elif [ -z "$FINDINGS_COUNT" ] && [ "$INPUT_FORMAT" = "github" ]; then
+          FINDINGS_COUNT=$(grep -c '^::warning \|^::error file=' "$OUT_FILE" 2>/dev/null || true)
+        elif [ -z "$FINDINGS_COUNT" ] && [ -n "$FALLBACK_JSON" ] && [ -f "$FALLBACK_JSON" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$FALLBACK_JSON" 2>/dev/null || echo 0)
+        fi
+        FINDINGS_COUNT=${FINDINGS_COUNT:-0}
 
         echo "findings_count=$FINDINGS_COUNT" >> "$GITHUB_OUTPUT"
         echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
@@ -152,7 +203,7 @@ runs:
 
     - name: Upload SARIF
       if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif_ready == 'true' }}
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         sarif_file: ${{ inputs.sarif-file }}
         category: looks-clean

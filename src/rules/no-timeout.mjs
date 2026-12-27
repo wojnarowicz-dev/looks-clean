@@ -38,7 +38,7 @@ export const needsPopulation = true;
 // with no deadline is usually the case under measurement, not a neighbour that
 // forgot the convention the rest of the file keeps. Production HTTP calls stay
 // in the population and are still reported.
-const NON_PRODUCTION_DIR = /^(?:tests?|spec|__tests__|conformance(?:-tests)?|benchmarks?|bench)$/i;
+const NON_PRODUCTION_DIR = /^(?:tests?|spec|__tests__|conformance(?:-tests)?|benchmarks?|bench|(?:.*-)?test-suites?)$/i;
 const NON_PRODUCTION_FILE = /\.(?:test|spec|bench)\.[^.]+$/i;
 const BENCHMARK_SCRIPT = /^(?:benchmark|bench)\.[^.]+$/i;
 

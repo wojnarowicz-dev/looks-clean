@@ -130,6 +130,333 @@ check('neither silence is left uncounted',
     !!hit, hit ? hit.file + ':' + hit.line : 'no swallowed finding on line 3');
 }
 
+// An if (error) branch that returns, redirects, throws, or responds has handled
+// the failure even when it never names the error. The success branch
+// `if (!error)` drops the error and must still be reported. Commented ignore
+// catches, empty cleanup catches, and `.catch(() => {})` stay findings.
+{
+  const branchDir = path.join(TMP, 'error-branch-handled');
+  fs.mkdirSync(branchDir, { recursive: true });
+  fs.writeFileSync(path.join(branchDir, 'redirect.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    redirect('/error');\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'respond.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    return Response.json({ ok: false }, { status: 500 });\n" +
+    "  }\n" +
+    "  return Response.json({ ok: true });\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'return-null.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "  return note;\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'throw.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    throw new Error('save failed');\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'success.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!error) {\n" +
+    "    closeEditor();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'success-return.js'),
+    "async function loadNote(id) {\n" +
+    "  const { data, error } = await supabase.from('notes').select().eq('id', id);\n" +
+    "  if (!error) {\n" +
+    "    return data;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'ignore-catch.js'),
+    "const fs = require('fs');\n" +
+    "function readOptional(p) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    /* ignore */\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cleanup-catch.js'),
+    "const fs = require('fs');\n" +
+    "function readAndClose(p, handle) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    handle.close();\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'empty-guard.js'),
+    "function fetchItems(sb) {\n" +
+    "  return sb.rpc('items').catch(() => {});\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'metrics-send.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    metrics.send('save-failed');\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cache-json.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    cache.json('notes');\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'res-json.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res.status(500).json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nested-return.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    later(() => { return null; });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'compound-success.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (ready && !error) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'error-not-ok.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!error.ok) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'error-present.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error == null)) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'negated-inequality.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error != null)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'optional-ok.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error && !error?.ok) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'bracket-ok.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error && !error['ok']) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'paren-null-and.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (ready && (error == null)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'paren-null-left.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if ((error == null) && ready) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nested-status.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res.status(Number(code)).json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'optional-status.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res?.status(500).json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'optional-json.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res?.json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nonnull-json.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error) {\n" +
+    "    res!.json({ ok: false });\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'paren-negation.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'nullable-compare.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error == nullable) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'null-success.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error == null) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'neg-nullable.js'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (!(error == nullable)) {\n" +
+    "    return null;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cast-null.ts'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error == null as any) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(branchDir, 'cast-null-paren.ts'),
+    "async function saveNote(note) {\n" +
+    "  const { error } = await supabase.from('notes').insert(note);\n" +
+    "  if (error === (null as any)) {\n" +
+    "    return note;\n" +
+    "  }\n" +
+    "}\n");
+
+  const branches = scan(branchDir);
+  const branchFindings = branches ? branches.snap.findings : [];
+  const swallowedIn = (file) => branchFindings.some(f => f.rule === 'swallowed' && f.file.endsWith(file));
+
+  check('an if (error) branch that redirects is not flagged as swallowed',
+    !!branches && !swallowedIn('redirect.js'),
+    swallowedIn('redirect.js') ? 'flagged redirect.js' : '');
+  check('an if (error) branch that responds with 500 is not flagged as swallowed',
+    !!branches && !swallowedIn('respond.js'),
+    swallowedIn('respond.js') ? 'flagged respond.js' : '');
+  check('an if (error) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('return-null.js'),
+    swallowedIn('return-null.js') ? 'flagged return-null.js' : '');
+  check('an if (error) branch that throws is not flagged as swallowed',
+    !!branches && !swallowedIn('throw.js'),
+    swallowedIn('throw.js') ? 'flagged throw.js' : '');
+  check('an if (!error) success branch that drops the error is still reported',
+    !!branches && swallowedIn('success.js'),
+    swallowedIn('success.js') ? 'success.js' : 'missed if (!error) in success.js');
+  check('an if (!error) success branch that returns data is still reported',
+    !!branches && swallowedIn('success-return.js'),
+    swallowedIn('success-return.js') ? 'success-return.js' : 'missed if (!error) return in success-return.js');
+  check('a commented ignore catch is still flagged as swallowed',
+    !!branches && swallowedIn('ignore-catch.js'),
+    swallowedIn('ignore-catch.js') ? 'ignore-catch.js' : 'missed ignore-catch.js');
+  check('an empty cleanup catch is still flagged as swallowed',
+    !!branches && swallowedIn('cleanup-catch.js'),
+    swallowedIn('cleanup-catch.js') ? 'cleanup-catch.js' : 'missed cleanup-catch.js');
+  check('a .catch(() => {}) guard is still flagged as swallowed',
+    !!branches && swallowedIn('empty-guard.js'),
+    swallowedIn('empty-guard.js') ? 'empty-guard.js' : 'missed empty-guard.js');
+  check('an if (error) branch that only calls metrics.send is still reported',
+    !!branches && swallowedIn('metrics-send.js'),
+    swallowedIn('metrics-send.js') ? 'metrics-send.js' : 'missed metrics-send.js');
+  check('an if (error) branch that only calls cache.json is still reported',
+    !!branches && swallowedIn('cache-json.js'),
+    swallowedIn('cache-json.js') ? 'cache-json.js' : 'missed cache-json.js');
+  check('an if (error) branch that writes res.status(500).json is not flagged as swallowed',
+    !!branches && !swallowedIn('res-json.js'),
+    swallowedIn('res-json.js') ? 'flagged res-json.js' : '');
+  check('a return inside a nested callback does not hide a swallowed error branch',
+    !!branches && swallowedIn('nested-return.js'),
+    swallowedIn('nested-return.js') ? 'nested-return.js' : 'missed nested-return.js');
+  check('an if (ready && !error) success branch that returns is still reported',
+    !!branches && swallowedIn('compound-success.js'),
+    swallowedIn('compound-success.js') ? 'compound-success.js' : 'missed compound-success.js');
+  check('an if (!error.ok) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('error-not-ok.js'),
+    swallowedIn('error-not-ok.js') ? 'flagged error-not-ok.js' : '');
+  check('an if (!(error == null)) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('error-present.js'),
+    swallowedIn('error-present.js') ? 'flagged error-present.js' : '');
+  check('an if (!(error != null)) success branch that returns is still reported',
+    !!branches && swallowedIn('negated-inequality.js'),
+    swallowedIn('negated-inequality.js') ? 'negated-inequality.js' : 'missed negated-inequality.js');
+  check('an if (error && !error?.ok) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('optional-ok.js'),
+    swallowedIn('optional-ok.js') ? 'flagged optional-ok.js' : '');
+  check('an if (error && !error[\'ok\']) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('bracket-ok.js'),
+    swallowedIn('bracket-ok.js') ? 'flagged bracket-ok.js' : '');
+  check('an if (ready && (error == null)) success branch that returns is still reported',
+    !!branches && swallowedIn('paren-null-and.js'),
+    swallowedIn('paren-null-and.js') ? 'paren-null-and.js' : 'missed paren-null-and.js');
+  check('an if ((error == null) && ready) success branch that returns is still reported',
+    !!branches && swallowedIn('paren-null-left.js'),
+    swallowedIn('paren-null-left.js') ? 'paren-null-left.js' : 'missed paren-null-left.js');
+  check('an if (error) branch that writes res.status(Number(code)).json is not flagged as swallowed',
+    !!branches && !swallowedIn('nested-status.js'),
+    swallowedIn('nested-status.js') ? 'flagged nested-status.js' : '');
+  check('an if (error) branch that writes res?.status(500).json is not flagged as swallowed',
+    !!branches && !swallowedIn('optional-status.js'),
+    swallowedIn('optional-status.js') ? 'flagged optional-status.js' : '');
+  check('an if (error) branch that writes res?.json is not flagged as swallowed',
+    !!branches && !swallowedIn('optional-json.js'),
+    swallowedIn('optional-json.js') ? 'flagged optional-json.js' : '');
+  check('an if (error) branch that writes res!.json is not flagged as swallowed',
+    !!branches && !swallowedIn('nonnull-json.js'),
+    swallowedIn('nonnull-json.js') ? 'flagged nonnull-json.js' : '');
+  check('an if (!(error)) success branch that returns is still reported',
+    !!branches && swallowedIn('paren-negation.js'),
+    swallowedIn('paren-negation.js') ? 'paren-negation.js' : 'missed paren-negation.js');
+  check('an if (error == nullable) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('nullable-compare.js'),
+    swallowedIn('nullable-compare.js') ? 'flagged nullable-compare.js' : '');
+  check('an if (error == null) success branch that returns is still reported',
+    !!branches && swallowedIn('null-success.js'),
+    swallowedIn('null-success.js') ? 'null-success.js' : 'missed null-success.js');
+  check('an if (!(error == nullable)) branch that returns null is not flagged as swallowed',
+    !!branches && !swallowedIn('neg-nullable.js'),
+    swallowedIn('neg-nullable.js') ? 'flagged neg-nullable.js' : '');
+  check('an if (error == null as any) success branch that returns is still reported',
+    !!branches && swallowedIn('cast-null.ts'),
+    swallowedIn('cast-null.ts') ? 'cast-null.ts' : 'missed cast-null.ts');
+  check('an if (error === (null as any)) success branch that returns is still reported',
+    !!branches && swallowedIn('cast-null-paren.ts'),
+    swallowedIn('cast-null-paren.ts') ? 'cast-null-paren.ts' : 'missed cast-null-paren.ts');
+}
+
 // A declaration, a Dart named-argument label, or an unrelated variable spelled
 // `error` is not a read of the failure. A real read of `result.error` is.
 {
@@ -289,6 +616,9 @@ check('neither silence is left uncounted',
     'test/http.js',
     'conformance/protocol.js',
     'benchmark/run.js',
+    'test-suite/protocol.js',
+    'api-test-suite/client.js',
+    'conformance-test-suites/check.js',
   ]) {
     const abs = path.join(nonProdDir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -313,6 +643,15 @@ check('neither silence is left uncounted',
   check('no-timeout does not flag a benchmark script',
     !!nonProd && !hitIn('benchmark/run.js'),
     hitIn('benchmark/run.js') ? 'flagged benchmark/run.js' : '');
+  check('no-timeout does not flag a test-suite directory',
+    !!nonProd && !hitIn('test-suite/protocol.js'),
+    hitIn('test-suite/protocol.js') ? 'flagged test-suite/protocol.js' : '');
+  check('no-timeout does not flag a *-test-suite directory',
+    !!nonProd && !hitIn('api-test-suite/client.js'),
+    hitIn('api-test-suite/client.js') ? 'flagged api-test-suite/client.js' : '');
+  check('no-timeout does not flag a *-test-suites directory',
+    !!nonProd && !hitIn('conformance-test-suites/check.js'),
+    hitIn('conformance-test-suites/check.js') ? 'flagged conformance-test-suites/check.js' : '');
 
   // File paths are stored relative to the scan root. Scanning the conformance
   // directory itself must stay silent: the directory name is no longer a

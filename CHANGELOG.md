@@ -5,6 +5,44 @@ notes that used to sit at the top of the README.
 
 ## Unreleased
 
+* **The GitHub Action counts findings from JSON or GitHub output when SARIF is empty or truncated.**
+  A partial report no longer publishes `findings-count` as `0`, and the job
+  summary uses the same fallback. An empty `sarif-file` still writes a temporary
+  SARIF report, and that temporary file is removed when the step ends. A
+  user-named `sarif-file` is kept. `format: json` prints JSON only: annotations
+  and the human summary stay off stdout, while the job summary is still written.
+  `sarif-ready` is true only when that named file parses as SARIF with a
+  `runs[0].results` array, so `upload-sarif: true` does not try to upload an
+  empty or truncated report. The default `format: sarif` and `format: text`
+  have no JSON or GitHub stdout to fall back to, so an unreadable SARIF
+  triggers a second `--format json` scan into a temporary file. That file
+  fills `findings-count` and the job summary, stays off stdout, and is
+  removed with the other Action temp files. `sarif-ready` stays false.
+  The same rescan runs when a failed SARIF write exits 2 after findings
+  were already collected.
+* **SARIF `helpUri` values point at per-rule anchors in the reference.**
+  `docs/reference.md` carries `rule-swallowed`, `rule-default-on-error`,
+  `rule-no-timeout`, and `rule-same-answer`.
+* **Workflow Actions are pinned to commit SHAs.** Checkout, setup-node, and
+  upload-sarif no longer float on a major tag.
+* **`no-timeout` skips `test-suite` and `*-test-suite(s)` directories.** A
+  missing deadline in those suites is the case under measurement, the same way
+  `test/` and `conformance/` already were.
+* **An `if (error)` branch that returns, redirects, throws, or responds is a
+  handled failure.** `redirect('/error')`, `return Response.json(..., { status: 500 })`,
+  `res.status(500).json(...)`, and `return null` are no longer reported as
+  swallowed. An `if (!error)` or `if (ready && !error)` success branch that
+  drops the error is still reported. The same success path written as
+  `if (!(error))`, `if (!(error != null))`, or `if (ready && (error == null))`
+  is still reported. `if (!error?.ok)` and `if (!error['ok'])` remain failure
+  tests. `if (error == nullable)` is not treated as `error == null`.
+  `if (!(error == nullable))` is not treated as `!error`.
+  `if (error == null as any)` is still a success path.
+  `res?.json(...)`, `res!.json(...)`, and
+  `res.status(Number(code)).json(...)` count as a response. A nested callback,
+  `metrics.send`, or `cache.json` does not count as handling the failure.
+  Commented ignore catches, empty cleanup catches, and `.catch(() => {})` stay
+  findings.
 * **The GitHub Action prints a job summary and pull-request annotations.**
   Raw SARIF is no longer dumped to the workflow log. `--format github` emits
   workflow commands, `--quiet` / `-q` suppresses the text banner, and SARIF

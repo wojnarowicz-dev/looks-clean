@@ -10,6 +10,10 @@ export const SARIF_SCHEMA = 'https://raw.githubusercontent.com/oasis-tcs/sarif-s
 export const INFO_URI = 'https://github.com/wojnarowicz-dev/looks-clean';
 export const HELP_URI = 'https://github.com/wojnarowicz-dev/looks-clean/blob/main/docs/reference.md';
 
+function ruleHelpUri(anchor) {
+  return HELP_URI + '#' + anchor;
+}
+
 export const SARIF_RULES = {
   swallowed: {
     id: 'looks-clean/swallowed',
@@ -19,13 +23,13 @@ export const SARIF_RULES = {
     full: 'A catch or error handler absorbs an exception without propagating, reporting, or '
       + 'distinguishing failure from normal completion, while sibling handlers in the same '
       + 'codebase handle errors explicitly.',
-    helpUri: HELP_URI,
+    helpUri: ruleHelpUri('rule-swallowed'),
     help: {
       text: 'Leave one trace of the failure: log it, rethrow it, or record it where the caller can see it. '
         + 'A handler that absorbs the error with no trace makes an outage look like a normal completion.',
       markdown: 'Leave one trace of the failure: log it, rethrow it, or record it where the caller can see it.\n\n'
         + 'A handler that absorbs the error with no trace makes an outage look like a normal completion. '
-        + 'See the [looks-clean reference](' + HELP_URI + ').',
+        + 'See the [looks-clean reference](' + ruleHelpUri('rule-swallowed') + ').',
     },
     properties: {
       'security-severity': '6.0',
@@ -40,13 +44,13 @@ export const SARIF_RULES = {
     short: 'Error handler returns an empty/default value indistinguishable from valid empty data.',
     full: 'On failure, the handler returns an empty collection, null, or default sentinel that '
       + 'downstream callers cannot tell apart from a successful empty read.',
-    helpUri: HELP_URI,
+    helpUri: ruleHelpUri('rule-default-on-error'),
     help: {
       text: 'Return a value that distinguishes failure from a successful empty read, matching the neighbouring handlers. '
         + 'An empty collection or null on failure is also what a healthy read returns when there is nothing there.',
       markdown: 'Return a value that distinguishes failure from a successful empty read, matching the neighbouring handlers.\n\n'
         + 'An empty collection or null on failure is also what a healthy read returns when there is nothing there. '
-        + 'See the [looks-clean reference](' + HELP_URI + ').',
+        + 'See the [looks-clean reference](' + ruleHelpUri('rule-default-on-error') + ').',
     },
     properties: {
       'security-severity': '6.5',
@@ -61,13 +65,13 @@ export const SARIF_RULES = {
     short: 'I/O or network call omits a timeout guard that sibling calls use.',
     full: 'A network or external call runs without an abort signal or timeout where neighbouring '
       + 'calls in the same family enforce a timeout guard.',
-    helpUri: HELP_URI,
+    helpUri: ruleHelpUri('rule-no-timeout'),
     help: {
       text: 'Give the call the same timeout or abort signal that neighbouring calls already use. '
         + 'A read that never returns is not an error anywhere: no catch runs, nothing is logged, and the caller waits.',
       markdown: 'Give the call the same timeout or abort signal that neighbouring calls already use.\n\n'
         + 'A read that never returns is not an error anywhere: no catch runs, nothing is logged, and the caller waits. '
-        + 'See the [looks-clean reference](' + HELP_URI + ').',
+        + 'See the [looks-clean reference](' + ruleHelpUri('rule-no-timeout') + ').',
     },
     properties: {
       'security-severity': '5.5',
@@ -82,13 +86,13 @@ export const SARIF_RULES = {
     short: 'Failure path and empty-result path return the exact same value.',
     full: 'A function returns the same value when a read fails as when it succeeds with no data, '
       + 'making outages indistinguishable from empty state.',
-    helpUri: HELP_URI,
+    helpUri: ruleHelpUri('rule-same-answer'),
     help: {
       text: 'Make the failure path and the empty-result path return different values, throw, or use a tagged result. '
         + 'When both paths return the same expression, callers cannot tell an outage from empty state.',
       markdown: 'Make the failure path and the empty-result path return different values, throw, or use a tagged result.\n\n'
         + 'When both paths return the same expression, callers cannot tell an outage from empty state. '
-        + 'See the [looks-clean reference](' + HELP_URI + ').',
+        + 'See the [looks-clean reference](' + ruleHelpUri('rule-same-answer') + ').',
     },
     properties: {
       'security-severity': '7.0',
@@ -105,11 +109,11 @@ function ruleMeta(ruleName) {
     level: 'warning',
     short: 'looks-clean finding: ' + ruleName,
     full: 'Failure-handling anomaly detected by looks-clean rule ' + ruleName + '.',
-    helpUri: HELP_URI,
+    helpUri: ruleHelpUri('rule-' + ruleName),
     help: {
       text: 'Review the finding against neighbouring sites in the same layer and make failure distinguishable from an empty result.',
       markdown: 'Review the finding against neighbouring sites in the same layer and make failure distinguishable from an empty result.\n\n'
-        + 'See the [looks-clean reference](' + HELP_URI + ').',
+        + 'See the [looks-clean reference](' + ruleHelpUri('rule-' + ruleName) + ').',
     },
     properties: {
       'security-severity': '5.0',
