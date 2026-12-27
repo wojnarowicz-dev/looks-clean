@@ -320,6 +320,7 @@ export function analyse(tree, file, off = 0, syn) {
     const binding = param ? syn.bindingText(param) : null;
     const bindings = binding ? [binding] : (errorNames || []).filter(n => n !== '<not ok>');
     const effects = handlerEffects(body, bindings);
+    effects.explicitFallback = kind === 'catch' && hasExplicitCatchFallback(node, body);
     return {
       file,
       lang: syn.name,
@@ -392,6 +393,84 @@ export function analyse(tree, file, off = 0, syn) {
     // is rule 2's business, not rule 1's.
     if (e.statements === 0 && !syn.isBlock(body)) e.empty = false;
     return e;
+  }
+
+  const LOOP_TYPES = new Set([
+    'for_statement', 'for_in_statement', 'while_statement', 'do_statement',
+    'enhanced_for_statement',
+  ]);
+
+  function walkOwn(root, skipTypes, fn) {
+    if (!root) return;
+    fn(root);
+    for (let i = 0; i < root.childCount; i++) {
+      const ch = root.child(i);
+      if (syn.FUNCTION_TYPES.has(ch.type)) continue;
+      if (skipTypes && skipTypes.has(ch.type)) continue;
+      walkOwn(ch, skipTypes, fn);
+    }
+  }
+
+  function tryBodyOf(catchNode) {
+    const tryStmt = catchNode && catchNode.parent;
+    if (!tryStmt) return null;
+    const byField = tryStmt.childForFieldName && tryStmt.childForFieldName('body');
+    if (byField) return byField;
+    for (let i = 0; i < tryStmt.namedChildCount; i++) {
+      const ch = tryStmt.namedChild(i);
+      if (ch.id === catchNode.id) break;
+      if (syn.isBlock(ch)) return ch;
+    }
+    return null;
+  }
+
+  /**
+   * True when a catch block itself performs an explicit fallback:
+   *   1. returns a value (not a bare `return;`),
+   *   2. assigns to a target also assigned inside its `try` block, or
+   *   3. continues an enclosing loop.
+   */
+  function hasExplicitCatchFallback(catchNode, body) {
+    if (!body) return false;
+    let found = false;
+
+    walkOwn(body, null, n => {
+      if (found) return;
+      if (n.type === 'return_statement' && n.namedChildCount > 0) {
+        const v = n.namedChild(0);
+        if (classify(v, syn).kind !== 'ambiguous') found = true;
+      }
+    });
+    if (found) return true;
+
+    walkOwn(body, LOOP_TYPES, n => {
+      if (found) return;
+      if (n.type === 'continue_statement') found = true;
+    });
+    if (found) return true;
+
+    const tryBody = tryBodyOf(catchNode);
+    if (!tryBody) return false;
+    const tryTargets = new Set();
+    walkOwn(tryBody, null, n => {
+      if (n.type === 'assignment_expression') {
+        const l = n.childForFieldName('left');
+        if (l) tryTargets.add(normaliseText(l.text));
+      }
+    });
+    if (tryTargets.size === 0) return false;
+
+    walkOwn(body, null, n => {
+      if (found) return;
+      if (n.type === 'assignment_expression') {
+        const l = n.childForFieldName('left');
+        const r = n.childForFieldName('right');
+        if (l && r && tryTargets.has(normaliseText(l.text)) && classify(r, syn).kind !== 'ambiguous') {
+          found = true;
+        }
+      }
+    });
+    return found;
   }
 
   /** What the handler hands back: the value, and whether it names its own outcome. */

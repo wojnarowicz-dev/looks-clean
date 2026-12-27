@@ -808,10 +808,10 @@ Najlepszym dowodem, że narzędzie działa, jest skierowanie go na własnego aut
    śladem byłaby inna liczba zgłoszeń.
 
 <!-- lc:claim name=selfCheckFindings value=2 -->
-<!-- lc:claim name=selfCheckMuted value=7 -->
+<!-- lc:claim name=selfCheckMuted value=6 -->
 
 **Self-check nie jest czysty, a to zdanie twierdziło, że jest.** Zgłasza **2**
-miejsca w `src`, a **7** miejsc nosi wypisany `// looks-clean: ok — powód`
+miejsca w `src`, a **6** miejsc nosi wypisany `// looks-clean: ok — powód`
 mówiący, dlaczego połknięta awaria jest tam właściwą odpowiedzią. Wcześniejsze
 brzmienie — „czysty teraz" i cztery wyciszone miejsca — było prawdziwe, gdy je
 pisano, a potem przestało, i nic tego z niczym nie porównywało. Obie liczby są

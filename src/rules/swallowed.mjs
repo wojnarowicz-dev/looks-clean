@@ -38,12 +38,19 @@ const leavesTrace = h =>
   h.effects.usesBinding || h.effects.logs || h.effects.rethrows ||
   h.effects.assignsErrorTarget || (h.answer && h.answer.kind === 'tagged');
 
+// An explicit fallback inside a catch block (returning a value, assigning the
+// same target written in try, or continuing an enclosing loop) is handled
+// separately from a silent swallow; ambiguous returns remain rule 2's business.
+const isExplicitFallback = h =>
+  !leavesTrace(h) && h.kind === 'catch' && Boolean(h.effects && h.effects.explicitFallback);
+
 export function run(ir, ctx) {
   // Only handlers standing over something that can fail for reasons outside
   // this program, plus genuinely empty ones. A swallowed failure of the
   // program's own arithmetic is a linter's business; a swallowed failure of the
   // network is this tool's.
-  const candidates = ir.handlers.filter(h => h.family !== null || h.effects.empty);
+  const candidates = ir.handlers.filter(h =>
+    (h.family !== null || h.effects.empty) && !isExplicitFallback(h));
 
   const { peersOf } = groupPeers(candidates, {
     // Grouped by family, the same way rules 2, 3 and 4 group. A file-wide
