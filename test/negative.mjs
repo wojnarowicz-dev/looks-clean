@@ -422,6 +422,20 @@ check('neither silence is left uncounted',
     "  }\n" +
     "}\n");
 
+  fs.writeFileSync(path.join(fallbackDir, 'nested-catch-fallback.js'),
+    "const fs = require('fs');\n" +
+    "function readAndClose(p, handle, fallback) {\n" +
+    "  try {\n" +
+    "    return fs.readFileSync(p, 'utf8');\n" +
+    "  } catch {\n" +
+    "    try {\n" +
+    "      handle.close();\n" +
+    "    } catch {\n" +
+    "      return fallback;\n" +
+    "    }\n" +
+    "  }\n" +
+    "}\n");
+
   fs.writeFileSync(path.join(fallbackDir, 'default-on-error-guard.js'),
     "const fs = require('fs');\n" +
     "function readA(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { throw e; } }\n" +
@@ -458,6 +472,13 @@ check('neither silence is left uncounted',
   check('catch with only a cleanup call is still flagged as swallowed',
     !!fb && hasRule('swallowed', 'cleanup-call.js'),
     hasRule('swallowed', 'cleanup-call.js') ? 'cleanup-call.js' : 'missed cleanup-call.js');
+  check('outer catch whose nested catch returns a fallback is still flagged as swallowed',
+    !!fb && findings.some(f => f.rule === 'swallowed' &&
+      f.file.endsWith('nested-catch-fallback.js') && f.line === 5),
+    findings.some(f => f.rule === 'swallowed' &&
+      f.file.endsWith('nested-catch-fallback.js') && f.line === 5)
+      ? 'nested-catch-fallback.js:5'
+      : 'missed outer catch in nested-catch-fallback.js');
   check('default-on-error still fires on catch returning [] beside distinguishing peers',
     !!fb && hasRule('default-on-error', 'default-on-error-guard.js'),
     hasRule('default-on-error', 'default-on-error-guard.js')

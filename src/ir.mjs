@@ -406,6 +406,11 @@ export function analyse(tree, file, off = 0, syn) {
     for (let i = 0; i < root.childCount; i++) {
       const ch = root.child(i);
       if (syn.FUNCTION_TYPES.has(ch.type)) continue;
+      // Nested handlers own their own fallbacks. A return, assignment, or
+      // continue inside a nested catch is not the outer catch's action.
+      // catch_clause covers JS/TS/Java/Dart; isHandlerBody also covers Dart
+      // `on Type { }` handlers, whose body is a sibling block of the clause.
+      if (ch.type === 'catch_clause' || syn.isHandlerBody(ch)) continue;
       if (skipTypes && skipTypes.has(ch.type)) continue;
       walkOwn(ch, skipTypes, fn);
     }
