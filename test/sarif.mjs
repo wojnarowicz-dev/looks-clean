@@ -1089,3 +1089,107 @@ function writeActionSample() {
   assert.match(readme, /uses:\s*wojnarowicz-dev\/looks-clean@main/);
   console.log('  PASS  workflow Actions are pinned to commit SHAs');
 }
+
+function writeSevenFindingSample() {
+  const sample = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-seven-findings-'));
+  for (let i = 0; i < 7; i++) {
+    fs.writeFileSync(path.join(sample, 'disk' + i + '.js'), [
+      "import fs from 'node:fs';",
+      'export function load' + i + '(file) {',
+      '  try {',
+      "    return fs.readFileSync(file, 'utf8');",
+      '  } catch (e) {',
+      '  }',
+      '}',
+      '',
+    ].join('\n'), 'utf8');
+  }
+  return sample;
+}
+
+function runActionScanAfterCorruptingSarif(overrides, corruptContents) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-action-corrupt-'));
+  const outputFile = path.join(tmp, 'github-output');
+  const summaryFile = path.join(tmp, 'step-summary.md');
+  const runnerTemp = path.join(tmp, 'runner-temp');
+  fs.writeFileSync(outputFile, '');
+  fs.writeFileSync(summaryFile, '');
+  fs.mkdirSync(runnerTemp);
+  let script = actionScanScript();
+  assert.match(script, /^EXIT_CODE=\$\?$/m, 'scan script must capture the CLI exit code');
+  script = script.replace(
+    /^EXIT_CODE=\$\?$/m,
+    'EXIT_CODE=$?\nprintf \'%s\' "$CORRUPT_SARIF" > "$SARIF_PATH"',
+  );
+  const env = {
+    ...process.env,
+    GITHUB_ACTION_PATH: ROOT,
+    GITHUB_OUTPUT: outputFile,
+    GITHUB_STEP_SUMMARY: summaryFile,
+    RUNNER_TEMP: runnerTemp,
+    INPUT_PATH: FIXTURE_PROJECT,
+    INPUT_RULE: 'swallowed',
+    INPUT_FORMAT: 'sarif',
+    INPUT_SARIF_FILE: path.join(tmp, 'looks-clean.sarif'),
+    INPUT_FAIL_ON_FINDINGS: 'false',
+    INPUT_ANNOTATIONS: 'false',
+    CORRUPT_SARIF: corruptContents,
+    ...overrides,
+  };
+  const r = spawnSync('bash', ['-c', script], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+    env,
+  });
+  return { r, tmp, outputFile, summaryFile, runnerTemp, env };
+}
+
+// 16. Default sarif/text formats must not zero the count when SARIF is unreadable
+{
+  const sample = writeSevenFindingSample();
+  const jsonScan = spawnSync(process.execPath, [
+    CLI, 'scan', sample, '--lang', 'en', '--format', 'json', '--rule', 'swallowed',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  assert.ok(jsonScan.status === 0 || jsonScan.status === 1, jsonScan.stderr);
+  const expected = JSON.parse(jsonScan.stdout).findings.length;
+  assert.equal(expected, 7, 'seven swallowed handlers must produce 7 findings, got ' + expected);
+
+  const cases = [
+    ['empty', ''],
+    ['truncated', '{"runs":['],
+    ['corrupt', 'not-json'],
+  ];
+  for (const format of ['sarif', 'text']) {
+    for (const [label, contents] of cases) {
+      const run = runActionScanAfterCorruptingSarif({
+        INPUT_PATH: sample,
+        INPUT_FORMAT: format,
+        INPUT_RULE: 'swallowed',
+      }, contents);
+      const count = readActionOutput(run.outputFile, 'findings_count');
+      const ready = readActionOutput(run.outputFile, 'sarif_ready');
+      const summary = fs.readFileSync(run.summaryFile, 'utf8');
+      const leftovers = fs.readdirSync(run.runnerTemp);
+      const stdout = run.r.stdout;
+      fs.rmSync(run.tmp, { recursive: true, force: true });
+      assert.ok(run.r.status === 0 || run.r.status === 1,
+        format + ' ' + label + ' SARIF run failed: ' + run.r.stderr + stdout);
+      assert.equal(count, '7',
+        format + ' format with ' + label + ' SARIF must keep findings_count=7, got ' + JSON.stringify(count));
+      assert.equal(ready, 'false',
+        format + ' format with ' + label + ' SARIF must leave sarif_ready=false, got ' + JSON.stringify(ready));
+      assert.match(summary, /7 finding/,
+        format + ' format with ' + label + ' SARIF must populate the step summary: ' + summary);
+      assert.equal(/0 findings|No findings/i.test(summary), false,
+        format + ' format with ' + label + ' SARIF must not summarise findings as zero: ' + summary);
+      assert.deepEqual(leftovers, [],
+        format + ' format with ' + label + ' SARIF must leave RUNNER_TEMP empty, got ' + leftovers.join(', '));
+      assert.equal(stdout.includes('"findings"'), false,
+        format + ' format fallback must not print JSON findings to stdout: ' + stdout);
+    }
+  }
+
+  fs.rmSync(sample, { recursive: true, force: true });
+  console.log('  PASS  unreadable SARIF falls back to json counts for sarif and text formats');
+}

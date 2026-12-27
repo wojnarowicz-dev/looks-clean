@@ -73,12 +73,13 @@ runs:
         INPUT_FORMAT="$(printf '%s' "$INPUT_FORMAT" | tr '[:upper:]' '[:lower:]')"
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-output.XXXXXX")"
         TEMP_SARIF=""
+        TEMP_JSON=""
         SARIF_PATH="$INPUT_SARIF_FILE"
         if [ -z "$SARIF_PATH" ]; then
           TEMP_SARIF="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-sarif.XXXXXX")"
           SARIF_PATH="$TEMP_SARIF"
         fi
-        trap 'rm -f "$OUT_FILE" "$TEMP_SARIF"' EXIT
+        trap 'rm -f "$OUT_FILE" "$TEMP_SARIF" "$TEMP_JSON"' EXIT
 
         if [ -n "$INPUT_SARIF_FILE" ]; then
           rm -f -- "$INPUT_SARIF_FILE"
@@ -112,6 +113,23 @@ runs:
           SARIF_READY=true
         fi
 
+        # format sarif and format text leave neither JSON nor GitHub stdout.
+        # When the SARIF file is missing or unreadable, rescan as JSON into a
+        # temp file so findings-count and the step summary still see the real
+        # findings. The fallback must not print to stdout or flip sarif_ready.
+        FALLBACK_JSON=""
+        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ "$SARIF_READABLE" != true ]; then
+          if [ "$INPUT_FORMAT" = "sarif" ] || [ "$INPUT_FORMAT" = "text" ]; then
+            TEMP_JSON="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-json.XXXXXX")"
+            FALLBACK_ARGS=("scan" "$INPUT_PATH" "--lang" "en" "--format" "json")
+            if [ -n "$INPUT_RULE" ]; then
+              FALLBACK_ARGS+=("--rule" "$INPUT_RULE")
+            fi
+            node "$GITHUB_ACTION_PATH/bin/looks-clean.mjs" "${FALLBACK_ARGS[@]}" > "$TEMP_JSON"
+            FALLBACK_JSON="$TEMP_JSON"
+          fi
+        fi
+
         if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ]; then
           if [ "$SARIF_READABLE" = true ]; then
             node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" --annotations "$SARIF_PATH" --exit-code "$EXIT_CODE"
@@ -133,6 +151,8 @@ runs:
           node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}" --fallback-json "$OUT_FILE"
         elif [ "$INPUT_FORMAT" = "github" ] && [ -f "$OUT_FILE" ]; then
           node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}" --fallback-github "$OUT_FILE"
+        elif [ -n "$FALLBACK_JSON" ] && [ -f "$FALLBACK_JSON" ]; then
+          node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}" --fallback-json "$FALLBACK_JSON"
         elif [ -f "$SARIF_PATH" ]; then
           node "$GITHUB_ACTION_PATH/bin/action-summary.mjs" "$SARIF_PATH" "${SUMMARY_FLAGS[@]}"
         elif [ "$EXIT_CODE" -eq 2 ]; then
@@ -142,7 +162,8 @@ runs:
         FINDINGS_COUNT=
         # An empty sarif-file still creates SARIF_PATH with mktemp. A failed
         # write can leave that file empty or partial, so parse success decides
-        # whether the count comes from SARIF or from json/github stdout.
+        # whether the count comes from SARIF, json/github stdout, or the
+        # sarif/text JSON fallback.
         if [ -f "$SARIF_PATH" ]; then
           FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); if (!d.runs || !d.runs[0] || !Array.isArray(d.runs[0].results)) process.exit(1); console.log(d.runs[0].results.length);" "$SARIF_PATH" 2>/dev/null) || FINDINGS_COUNT=
         fi
@@ -150,6 +171,8 @@ runs:
           FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$OUT_FILE" 2>/dev/null || echo 0)
         elif [ -z "$FINDINGS_COUNT" ] && [ "$INPUT_FORMAT" = "github" ]; then
           FINDINGS_COUNT=$(grep -c '^::warning \|^::error file=' "$OUT_FILE" 2>/dev/null || true)
+        elif [ -z "$FINDINGS_COUNT" ] && [ -n "$FALLBACK_JSON" ] && [ -f "$FALLBACK_JSON" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(Array.isArray(d.findings) ? d.findings.length : 0);" "$FALLBACK_JSON" 2>/dev/null || echo 0)
         fi
         FINDINGS_COUNT=${FINDINGS_COUNT:-0}
 
