@@ -18,6 +18,8 @@ notes that used to sit at the top of the README.
   triggers a second `--format json` scan into a temporary file. That file
   fills `findings-count` and the job summary, stays off stdout, and is
   removed with the other Action temp files. `sarif-ready` stays false.
+  The same rescan runs when a failed SARIF write exits 2 after findings
+  were already collected.
 * **SARIF `helpUri` values point at per-rule anchors in the reference.**
   `docs/reference.md` carries `rule-swallowed`, `rule-default-on-error`,
   `rule-no-timeout`, and `rule-same-answer`.

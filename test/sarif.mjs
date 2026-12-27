@@ -1193,3 +1193,39 @@ function runActionScanAfterCorruptingSarif(overrides, corruptContents) {
   fs.rmSync(sample, { recursive: true, force: true });
   console.log('  PASS  unreadable SARIF falls back to json counts for sarif and text formats');
 }
+
+{
+  const sample = writeSevenFindingSample();
+  for (const format of ['sarif', 'text']) {
+    const run = runActionScan({
+      INPUT_PATH: sample,
+      INPUT_FORMAT: format,
+      INPUT_RULE: 'swallowed',
+      INPUT_SARIF_FILE: os.tmpdir(),
+      INPUT_ANNOTATIONS: 'false',
+      INPUT_FAIL_ON_FINDINGS: 'false',
+    });
+    const count = readActionOutput(run.outputFile, 'findings_count');
+    const ready = readActionOutput(run.outputFile, 'sarif_ready');
+    const summary = fs.readFileSync(run.summaryFile, 'utf8');
+    const leftovers = fs.readdirSync(run.runnerTemp);
+    const stdout = run.r.stdout;
+    fs.rmSync(run.tmp, { recursive: true, force: true });
+    assert.equal(run.r.status, 2,
+      format + ' format must keep exit 2 when the SARIF write fails, got ' + run.r.status);
+    assert.equal(count, '7',
+      format + ' format must keep findings_count=7 after a SARIF write failure, got ' + JSON.stringify(count));
+    assert.equal(ready, 'false',
+      format + ' format must leave sarif_ready=false after a SARIF write failure, got ' + JSON.stringify(ready));
+    assert.match(summary, /7 finding/,
+      format + ' format must populate the step summary after a SARIF write failure: ' + summary);
+    assert.match(summary, /could not look \(exit 2\)/,
+      format + ' format summary must still say the scan could not look: ' + summary);
+    assert.deepEqual(leftovers, [],
+      format + ' format must leave RUNNER_TEMP empty after a SARIF write failure, got ' + leftovers.join(', '));
+    assert.equal(stdout.includes('"findings"'), false,
+      format + ' format fallback must not print JSON findings to stdout: ' + stdout);
+  }
+  fs.rmSync(sample, { recursive: true, force: true });
+  console.log('  PASS  SARIF write failure still counts findings for sarif and text formats');
+}

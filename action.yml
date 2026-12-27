@@ -116,9 +116,11 @@ runs:
         # format sarif and format text leave neither JSON nor GitHub stdout.
         # When the SARIF file is missing or unreadable, rescan as JSON into a
         # temp file so findings-count and the step summary still see the real
-        # findings. The fallback must not print to stdout or flip sarif_ready.
+        # findings. A failed --sarif write exits 2 after the scan already found
+        # them, so exit 2 uses the same fallback. The fallback must not print
+        # to stdout or flip sarif_ready.
         FALLBACK_JSON=""
-        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ "$SARIF_READABLE" != true ]; then
+        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ] || [ "$EXIT_CODE" -eq 2 ]; } && [ "$SARIF_READABLE" != true ]; then
           if [ "$INPUT_FORMAT" = "sarif" ] || [ "$INPUT_FORMAT" = "text" ]; then
             TEMP_JSON="$(mktemp "${RUNNER_TEMP:-/tmp}/looks-clean-json.XXXXXX")"
             FALLBACK_ARGS=("scan" "$INPUT_PATH" "--lang" "en" "--format" "json")
