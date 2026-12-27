@@ -5,6 +5,10 @@ notes that used to sit at the top of the README.
 
 ## Unreleased
 
+* **The GitHub Action prints a job summary and pull-request annotations.**
+  Raw SARIF is no longer dumped to the workflow log. `--format github` emits
+  workflow commands, `--quiet` / `-q` suppresses the text banner, and SARIF
+  rules now carry `helpUri`, `help`, and security properties.
 * **`no-timeout` does not report test, conformance, or benchmark files.** A
   missing deadline in those files is usually the case under measurement, not a
   production neighbour that forgot the convention. The same unguarded `fetch`

@@ -26,7 +26,7 @@ const COMMANDS = {
     // kept; the argument is just a directory.
     arg: '<dir>',
     descKey: 'cmdScan',
-    options: '--rule ' + RULE_IDS.join(',') + '  --layer file|dir|root  --minpop 3  --top 15  --verbose  --json <file>  --format text|json|sarif  --sarif <file>  --all  --fail-on-state',
+    options: '--rule ' + RULE_IDS.join(',') + '  --layer file|dir|root  --minpop 3  --top 15  --verbose  --quiet, -q  --json <file>  --format text|json|sarif|github  --sarif <file>  --all  --fail-on-state',
   },
   diff: { module: null, arg: '<previous.json> <current.json>', descKey: 'cmdDiff', options: '--all (also show unchanged findings)' },
   rank: { module: null, arg: '<run.json> [more.json...]', descKey: 'cmdRank', options: '--top 20' },
@@ -81,8 +81,8 @@ const positionals = (argv) => {
   const out = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a.startsWith('--')) {
-      if (VALUE_FLAGS.has(a.slice(2))) i++;
+    if (a === '-q' || a.startsWith('--')) {
+      if (a.startsWith('--') && VALUE_FLAGS.has(a.slice(2))) i++;
       continue;
     }
     out.push(a);

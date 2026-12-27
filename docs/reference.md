@@ -80,7 +80,7 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 <!-- lc:claim name=knownAnswersInScope value=6 -->
 <!-- lc:claim name=families value=9 -->
 <!-- lc:claim name=languages value=2 -->
-<!-- lc:claim name=messages value=159 -->
+<!-- lc:claim name=messages value=161 -->
 <!-- lc:claim name=fixtureFindings value=7 -->
 <!-- lc:claim name=fixturePlanted value=4 -->
 <!-- lc:claim name=cleanFindings value=0 -->
@@ -160,11 +160,18 @@ name: looks-clean
 on:
   push:
   pull_request:
+
+permissions: {}
+
 jobs:
   scan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -756,7 +763,7 @@ SQL tooling, and the suite refuses to call that a pass.
 | 8 | `npm run evidence` | that every cited neighbour exists and does what the finding says |
 | 9 | `npm run resilience` | fail loudly, never quietly |
 | 10 | `npm run readme` | that this page agrees with the tool, and what `npm pack` would ship |
-| 11 | `npm run sarif` | SARIF 2.1.0 output schema and CLI |
+| 11 | `npm run sarif` | SARIF 2.1.0 output schema, GitHub annotations, and CLI |
 | 12 | `npm run mcp` | MCP stdio JSON-RPC 2.0 server |
 | 13 | `npm run known-answers` | the six hand-traced defects, as a contract |
 | 14 | `npm run packaged` | that the PACKAGE is the same program as the clone |
@@ -838,26 +845,21 @@ Run `looks-clean` as a pull-request gate and upload SARIF 2.1.0 findings directl
 name: Silent Failure Audit
 on: [pull_request]
 
-permissions:
-  contents: read
-  security-events: write
+permissions: {}
 
 jobs:
   looks-clean:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: wojnarowicz-dev/looks-clean@main
         with:
-          path: src
-          format: sarif
-          sarif-file: looks-clean.sarif
-          fail-on-findings: true
-      - uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: looks-clean.sarif
-          category: looks-clean
+          upload-sarif: true
 ```
 
 Generate SARIF 2.1.0 locally:
