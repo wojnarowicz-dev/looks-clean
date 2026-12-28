@@ -37,7 +37,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extensionsShort } from '../src/languages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -650,14 +650,15 @@ let missingDepFailed = false;
   if (!mcpOk) missingDepFailed = true;
 
   const halt = spawnSync(process.execPath, ['--input-type=module', '-e',
-    "import { installFatalHandlers } from " + JSON.stringify(path.join(ROOT, 'src', 'fatal.mjs')) + ";" +
+    "import { installFatalHandlers } from " + JSON.stringify(pathToFileURL(path.join(ROOT, 'src', 'fatal.mjs')).href) + ";" +
     "installFatalHandlers();" +
     "setTimeout(() => process.exit(0), 40);" +
     "throw new Error('boom');"],
     { encoding: 'utf8', maxBuffer: 1e9 });
   const haltOk = halt.status === 2;
   console.log('  ' + (haltOk ? 'PASS  ' : 'FAIL  ') +
-    'uncaught exception handler exits 2 and does not continue   exit ' + halt.status);
+    'uncaught exception handler exits 2 and does not continue   exit ' + halt.status +
+    (haltOk ? '' : '   ' + String(halt.stderr || '').trim().split(/\n/)[0]));
   if (!haltOk) missingDepFailed = true;
 }
 

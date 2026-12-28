@@ -28,8 +28,9 @@ notes that used to sit at the top of the README.
 * **Cleanup catches are recognised only narrowly; excuse comments are not.**
   A catch that only calls `close`, `abort`, `destroy`, or `unlink` is left
   alone. A Node compatibility shim is left alone only when the function is
-  `existsSync` and the guarded call is `accessSync`, `statSync`, or
-  `lstatSync`. `catch { /* intentional ... */ }` and a bare `catch {}` around
+  `existsSync`, `exports.existsSync`, or `module.exports.existsSync`, and
+  the guarded call is `accessSync`, `statSync`, or `lstatSync`.
+  `catch { /* intentional ... */ }` and a bare `catch {}` around
   `JSON.parse` or `readFile` are still reported. Swallowed findings with no
   neighbours (`alone=true`, peers 0/0) are printed under a separate
   observations heading and ranked below peer-contrast findings.

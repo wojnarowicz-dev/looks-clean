@@ -47,9 +47,10 @@ const leavesTrace = h =>
   h.effects.handlesFailure || Boolean(h.effects.cleanup);
 
 // Node's existsSync contract is "false when the path cannot be read". The
-// shim is recognised only when BOTH are true: the function is existsSync,
-// and the guarded call is accessSync/statSync/lstatSync. A catch that
-// returns false anywhere else is still a swallowed failure.
+// shim is recognised only when BOTH are true: the function is existsSync
+// (including exports.existsSync / module.exports.existsSync), and the
+// guarded call is accessSync/statSync/lstatSync. A catch that returns
+// false anywhere else is still a swallowed failure.
 /** @param {HandlerSite} h */
 const isExistsSyncShim = h => {
   if (h.kind !== 'catch' || !h.answer) return false;
@@ -57,7 +58,7 @@ const isExistsSyncShim = h => {
   if (!answeredFalse) return false;
   const fn = String(h.fnName || '');
   const op = String(h.opLabel || '');
-  return /^existsSync$/i.test(fn) &&
+  return /(?:^|\.)existsSync$/i.test(fn) &&
     /(?:^|\.)(?:accessSync|statSync|lstatSync)$/.test(op);
 };
 

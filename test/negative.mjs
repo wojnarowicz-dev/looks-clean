@@ -1099,6 +1099,48 @@ check('neither silence is left uncounted',
     swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 8) ? 'meta.js:8' : 'missed existsSync/readFile');
 }
 
+// Qualified CommonJS shims keep the assignment target as the function name.
+{
+  const qualDir = path.join(TMP, 'exists-qualified');
+  fs.mkdirSync(qualDir, { recursive: true });
+  fs.writeFileSync(path.join(qualDir, 'exports-exists.js'),
+    "const fs = require('fs');\n" +
+    "exports.existsSync = function (p) {\n" +
+    "  try { fs.accessSync(p); return true; }\n" +
+    "  catch { return false; }\n" +
+    "};\n");
+  fs.writeFileSync(path.join(qualDir, 'module-exists.js'),
+    "const fs = require('fs');\n" +
+    "module.exports.existsSync = function (p) {\n" +
+    "  try { fs.statSync(p); return true; }\n" +
+    "  catch { return false; }\n" +
+    "};\n");
+  fs.writeFileSync(path.join(qualDir, 'exports-read.js'),
+    "const fs = require('fs');\n" +
+    "exports.existsSync = function (p) {\n" +
+    "  try { return fs.readFileSync(p, 'utf8'); }\n" +
+    "  catch { return false; }\n" +
+    "};\n" +
+    "exports.readMeta = function (p) {\n" +
+    "  try { return fs.statSync(p); }\n" +
+    "  catch { return false; }\n" +
+    "};\n");
+  const qual = scan(qualDir);
+  const swallowedQual = qual ? qual.snap.findings.filter(f => f.rule === 'swallowed') : [];
+  check('exports.existsSync guarding accessSync and returning false is not flagged',
+    !!qual && !swallowedQual.some(f => f.file.endsWith('exports-exists.js')),
+    swallowedQual.some(f => f.file.endsWith('exports-exists.js')) ? 'flagged exports-exists.js' : 'exports-exists.js quiet');
+  check('module.exports.existsSync guarding statSync and returning false is not flagged',
+    !!qual && !swallowedQual.some(f => f.file.endsWith('module-exists.js')),
+    swallowedQual.some(f => f.file.endsWith('module-exists.js')) ? 'flagged module-exists.js' : 'module-exists.js quiet');
+  check('exports.existsSync that catches readFileSync and returns false is still flagged',
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 4),
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 4) ? 'exports-read.js:4' : 'missed qualified readFile');
+  check('exports.readMeta that catches statSync and returns false is still flagged',
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 8),
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 8) ? 'exports-read.js:8' : 'missed exports.readMeta');
+}
+
 // ---------------------------------------------------------------- the controls
 //
 // A tool that has stopped matching anything passes everything above.
