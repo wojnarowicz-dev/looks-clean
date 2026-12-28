@@ -19,17 +19,17 @@ Skip a single function in isolation when the rest of the tree is unavailable: th
 
 ## Commands
 
-Always non-interactive. Node 18 or newer.
+Always non-interactive. Node 18 or newer. Run the CLI bundled with this plugin:
 
 ```bash
-npx looks-clean scan .
-npx looks-clean scan ./src --json .looks-clean/run.json
-npx looks-clean scan ./src --format json
-npx looks-clean scan ./src --format sarif
-npx looks-clean scan ./src --sarif looks-clean.sarif
-npx looks-clean rank .looks-clean/run.json
-npx looks-clean rules
-npx looks-clean diff before.json after.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan .
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan ./src --json .looks-clean/run.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan ./src --format json
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan ./src --format sarif
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan ./src --sarif looks-clean.sarif
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" rank .looks-clean/run.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" rules
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" diff before.json after.json
 ```
 
 Useful flags: `--rule swallowed,default-on-error,no-timeout,same-answer`, `--layer file|dir|root`, `--minpop 3`, `--top 15`, `--verbose`, `--all`, `--fail-on-state`, `--lang en|pl`.
@@ -54,11 +54,11 @@ Each finding names the file and line, the neighbour count, why the empty-looking
 
 ## Verification
 
-1. Run `npx looks-clean scan <dir>` and record the exit code.
+1. Run `node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan <dir>` and record the exit code.
 2. Confirm the header printed `read:` with a non-zero file count. `findings: 0` after `read: 0 files` is not a clean result.
 3. Confirm the last line is `summary: actionable=… explained=… notApplicable=… unreachable=…`.
-4. For JSON: `npx looks-clean scan <dir> --format json` must parse, and `summary.actionable` must match the finding list.
-5. For SARIF: `npx looks-clean scan <dir> --format sarif` must parse as JSON with `"version": "2.1.0"` and `runs[0].tool.driver.name` equal to `looks-clean`.
+4. For JSON: `node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan <dir> --format json` must parse, and `summary.actionable` must match the finding list.
+5. For SARIF: `node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan <dir> --format sarif` must parse as JSON with `"version": "2.1.0"` and `runs[0].tool.driver.name` equal to `looks-clean`.
 6. If `--json` or `--sarif` was requested, confirm the output file exists and parses.
 7. Re-run the same scan with `--json` pointed at the previous snapshot; only new findings should appear unless `--all` is set.
 8. Exit `2` means stop and report what could not be read. Do not describe that run as clean.

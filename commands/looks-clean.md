@@ -1,18 +1,17 @@
 ---
 description: Scan the current project with looks-clean and fix real silent-failure findings
 argument-hint: "[dir]"
-allowed-tools: Bash(npx looks-clean:*), Bash(node bin/looks-clean.mjs:*)
+allowed-tools: Bash(node:*)
 ---
 
 Scan the tree at `$ARGUMENTS` (default `.`) for handlers whose failure value looks like an empty result.
 
 ## Run
 
-Prefer the published CLI. If this checkout is the looks-clean repository, the local CLI is equivalent:
+Run the CLI bundled with this plugin. Do not download a package to start it.
 
 ```bash
-npx looks-clean scan .
-node bin/looks-clean.mjs scan .
+node "${CLAUDE_PLUGIN_ROOT}/bin/looks-clean.mjs" scan .
 ```
 
 Use the directory the user named when `$ARGUMENTS` is set. Always pass `scan` and a path. Do not invent flags.

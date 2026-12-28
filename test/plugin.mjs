@@ -12,7 +12,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const MANIFEST = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const COMMAND = path.join(ROOT, 'commands', 'looks-clean.md');
+const SKILL = path.join(ROOT, 'skills', 'looks-clean', 'SKILL.md');
 const MARKETPLACE = path.join(ROOT, '.claude-plugin', 'marketplace.json');
+const BIN = 'bin/looks-clean.mjs';
+const BUNDLED = 'node "${CLAUDE_PLUGIN_ROOT}/' + BIN + '"';
 
 let failed = 0;
 const check = (name, ok, detail) => {
@@ -63,13 +66,55 @@ check('commands/looks-clean.md exists', fs.existsSync(COMMAND), COMMAND);
 if (fs.existsSync(COMMAND)) {
   const body = fs.readFileSync(COMMAND, 'utf8');
   check('commands/looks-clean.md is non-empty', body.trim().length > 0, body.trim().length + ' chars');
-  check('the command tells Claude Code to run the CLI',
-    /npx looks-clean scan/.test(body) || /looks-clean scan/.test(body),
+  check('the command tells Claude Code to run the bundled CLI',
+    body.includes(BUNDLED), BUNDLED);
+  check('commands/looks-clean.md does not invoke npx',
+    !body.includes('npx '), body.includes('npx ') ? 'found npx' : 'no npx');
+  check('the command YAML description is a single string',
+    /^---\n(?:.*\n)*?description: [^\n]+\n/m.test(body) &&
+      !/^description:\s*[\[|>]/m.test(body),
     '');
   check('the command tells Claude Code to read the exit code',
     /exit code/i.test(body), '');
   check('the command forbids silencing checks',
     /without silencing|do not mute|do not silence|never mute/i.test(body), '');
+}
+
+check('skills/looks-clean/SKILL.md exists', fs.existsSync(SKILL), SKILL);
+if (fs.existsSync(SKILL)) {
+  const skill = fs.readFileSync(SKILL, 'utf8');
+  check('the skill tells Claude Code to run the bundled CLI',
+    skill.includes(BUNDLED), BUNDLED);
+  check('skills/looks-clean/SKILL.md does not invoke npx',
+    !skill.includes('npx '), skill.includes('npx ') ? 'found npx' : 'no npx');
+  check('the skill YAML description is a single string',
+    /^---\n(?:.*\n)*?description: [^\n]+\n/m.test(skill) &&
+      !/^description:\s*[\[|>]/m.test(skill),
+    '');
+}
+
+check('package.json bin entry is the bundled CLI',
+  pkg.bin && pkg.bin['looks-clean'] === BIN, String(pkg.bin && pkg.bin['looks-clean']));
+check('the bundled CLI file exists', fs.existsSync(path.join(ROOT, BIN)), BIN);
+
+check('LICENSE is in the repository root', fs.existsSync(path.join(ROOT, 'LICENSE')), 'LICENSE');
+{
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const prose = readme.replace(/```[\s\S]*?```/g, '');
+  const words = prose.match(/[A-Za-z0-9][A-Za-z0-9'+.-]*/g) || [];
+  check('README.md has at least 40 words outside code blocks',
+    words.length >= 40, words.length + ' words');
+  const examples = [...readme.matchAll(/\bnpx looks-clean\b/g)];
+  check('README.md shows at least 3 working examples',
+    examples.length >= 3, examples.length + ' examples');
+}
+{
+  const attrs = fs.existsSync(path.join(ROOT, '.gitattributes'))
+    ? fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8')
+    : '';
+  check('.gitattributes has no export-ignore or filter',
+    !/\bexport-ignore\b|\bexport-subst\b|\bfilter\b/.test(attrs),
+    attrs ? 'checked' : 'no .gitattributes');
 }
 
 check('marketplace.json exists', fs.existsSync(MARKETPLACE), MARKETPLACE);
