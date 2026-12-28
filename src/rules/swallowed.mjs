@@ -46,18 +46,19 @@ const leavesTrace = h =>
   h.effects.assignsErrorTarget || (h.answer && h.answer.kind === 'tagged') ||
   h.effects.handlesFailure || Boolean(h.effects.cleanup);
 
-// Node's existsSync contract is "false when the path cannot be read". A
-// compatibility shim that catches accessSync/statSync and returns false is
-// implementing that contract, not hiding a failure behind an empty result.
+// Node's existsSync contract is "false when the path cannot be read". The
+// shim is recognised only when BOTH are true: the function is existsSync,
+// and the guarded call is accessSync/statSync/lstatSync. A catch that
+// returns false anywhere else is still a swallowed failure.
 /** @param {HandlerSite} h */
 const isExistsSyncShim = h => {
   if (h.kind !== 'catch' || !h.answer) return false;
   const answeredFalse = h.answer.value === 'false' || h.answer.text === 'false';
   if (!answeredFalse) return false;
-  const op = String(h.opLabel || '');
   const fn = String(h.fnName || '');
-  return /(?:^|\.)(?:existsSync|accessSync|statSync|lstatSync)$/.test(op) ||
-    /existsSync$/i.test(fn);
+  const op = String(h.opLabel || '');
+  return /^existsSync$/i.test(fn) &&
+    /(?:^|\.)(?:accessSync|statSync|lstatSync)$/.test(op);
 };
 
 // An explicit fallback inside a catch block (returning a value, assigning the

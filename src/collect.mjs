@@ -95,11 +95,13 @@ function countSourcesUnder(dir, budget) {
  * @param {string} dir
  * @param {LoadedConfig} cfg
  * @param {FileBuckets | null} [acc]
+ * @param {string} [root]
  * @returns {FileBuckets}
  */
-export function collectFiles(dir, cfg, acc = null) {
+export function collectFiles(dir, cfg, acc = null, root = dir) {
   const top = acc === null;
   if (!acc) acc = { script: [], html: [], excludedDirs: [], excludedFiles: 0, unreadableDirs: [] };
+  const scanRoot = path.resolve(root);
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -117,7 +119,10 @@ export function collectFiles(dir, cfg, acc = null) {
     // tree, or back into it, and either one changes the population without
     // changing the files a reader thinks were scanned.
     if (e.isSymbolicLink()) continue;
-    const pattern = cfg.excludedBy(p);
+    // Match exclusions against the path relative to the scan root, never
+    // against ancestor directories that happen to be named Test or Build.
+    const rel = path.relative(scanRoot, p).replace(/\\/g, '/');
+    const pattern = cfg.excludedBy(rel);
     if (pattern) {
       if (e.isDirectory()) {
         const counted = countSourcesUnder(p, NOT_READ_CAP);
@@ -127,7 +132,7 @@ export function collectFiles(dir, cfg, acc = null) {
       }
       continue;
     }
-    if (e.isDirectory()) { collectFiles(p, cfg, acc); continue; }
+    if (e.isDirectory()) { collectFiles(p, cfg, acc, scanRoot); continue; }
     if (!e.isFile()) continue;
     // Always skip declaration files, even when excludeDefaults is off. They
     // match the TypeScript extension and contain type-only import() nodes

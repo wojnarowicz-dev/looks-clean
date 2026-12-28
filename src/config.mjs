@@ -73,6 +73,27 @@ export const CONFIG_NAME = '.looks-clean.json';
 const META = '.+^${}()|[]\\';
 /**
  * @param {string} pattern
+ * @returns {boolean}
+ */
+function isDeclarationPattern(pattern) {
+  return /\*\.d\.(?:ts|mts|cts)$/i.test(pattern) || /\.d\.[cm]?ts$/i.test(pattern);
+}
+
+/**
+ * Test and other non-product skip rules. These stay case-insensitive on the
+ * path relative to the scan root, so `Test/` is treated like `test/` without
+ * letting an ancestor named `Test` hide the whole project.
+ *
+ * @param {string} pattern
+ * @returns {boolean}
+ */
+function isNonProductPattern(pattern) {
+  return /(?:^|\/)(?:tests?|spec|__tests__)(?:\/|$)/i.test(pattern) ||
+    /\*\.(?:test|spec)\./i.test(pattern);
+}
+
+/**
+ * @param {string} pattern
  * @returns {RegExp}
  */
 function toRegExp(pattern) {
@@ -93,10 +114,12 @@ function toRegExp(pattern) {
       out += c;
     }
   }
-  // Case-insensitive: Windows and default macOS volumes treat `foo.D.TS` and
-  // `foo.d.ts` as the same name, and an exclusion that only matched one
-  // spelling would read a declaration file on those systems.
-  return new RegExp('^' + out + '$', 'i');
+  // Case-insensitive only for declaration files and non-product/test rules.
+  // Build/dist/out/vendor stay case-sensitive, and every pattern is matched
+  // against the path relative to the scan root so an ancestor named `Test`
+  // or `Build` cannot hide real source.
+  const flags = isDeclarationPattern(pattern) || isNonProductPattern(pattern) ? 'i' : '';
+  return new RegExp('^' + out + '$', flags);
 }
 
 /**
@@ -169,9 +192,12 @@ export function loadConfig(argv = [], root = process.cwd()) {
     else if (isRecord(m) && typeof m.id === 'string') mute.set(m.id, typeof m.reason === 'string' ? m.reason : '');
   }
 
+  const scanRoot = path.resolve(String(root || process.cwd()));
   /** @param {unknown} p */
   const norm = p => {
-    let s = String(p).replace(/\\/g, '/');
+    const raw = String(p);
+    const abs = path.isAbsolute(raw) ? raw : path.resolve(scanRoot, raw);
+    let s = path.relative(scanRoot, abs).replace(/\\/g, '/');
     if (s.startsWith('./')) s = s.slice(2);
     return s;
   };
@@ -260,7 +286,7 @@ export function loadConfig(argv = [], root = process.cwd()) {
     muteReason(id) { return mute.get(id) || ''; },
     describe() {
       return t('exclusions', exclude.length) +
-        (this.file ? ' (config: ' + norm(this.file) + ')' : t('defaults')) +
+        (this.file ? ' (config: ' + String(this.file).replace(/\\/g, '/') + ')' : t('defaults')) +
         (mute.size ? t('mutes', mute.size) : '');
     },
   };

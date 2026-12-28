@@ -51,7 +51,8 @@ const usage = (code = 0) => help(COMMANDS, code);
 
 const [cmd, ...rest] = process.argv.slice(2);
 
-if (cmd === '--mcp' || cmd === 'mcp') {
+const isMcp = cmd === '--mcp' || cmd === 'mcp';
+if (isMcp) {
   try {
     const { startMcpServer } = await import(mod('mcp.mjs'));
     await new Promise((resolve) => {
@@ -61,126 +62,129 @@ if (cmd === '--mcp' || cmd === 'mcp') {
     process.exit(0);
   } catch (err) {
     reportFatal(err);
+    // Stop here. Falling through would treat `mcp` as an unknown command
+    // and could let later dispatch replace exit 2.
   }
-}
-if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') usage(0);
-if (cmd === '--version' || cmd === '-v') {
-  const { createRequire } = await import('node:module');
-  console.log(createRequire(import.meta.url)('../package.json').version);
-  process.exit(0);
-}
-const command = COMMANDS[cmd];
-if (!command) {
-  console.error(t('unknownCommand', cmd));
-  console.error('');
-  usage(2);
-}
+} else {
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') usage(0);
+  if (cmd === '--version' || cmd === '-v') {
+    const { createRequire } = await import('node:module');
+    console.log(createRequire(import.meta.url)('../package.json').version);
+    process.exit(0);
+  }
+  const command = COMMANDS[cmd];
+  if (!command) {
+    console.error(t('unknownCommand', cmd));
+    console.error('');
+    usage(2);
+  }
 
-if (cmd === 'rules') rulesScreen(RULE_IDS, NEEDS_POPULATION);
+  if (cmd === 'rules') rulesScreen(RULE_IDS, NEEDS_POPULATION);
 
-if (cmd === 'init') {
-  const { runInit } = await import(mod('init.mjs'));
-  runInit(rest);
-}
+  if (cmd === 'init') {
+    const { runInit } = await import(mod('init.mjs'));
+    runInit(rest);
+  }
 
-if (rest.length === 0) {
-  console.error(t('inputMissingArg', cmd + ' ' + command.arg));
-  process.exit(2);
-}
+  if (rest.length === 0) {
+    console.error(t('inputMissingArg', cmd + ' ' + command.arg));
+    process.exit(2);
+  }
 
-// THE POSITIONAL ARGUMENTS OF `diff` AND `rank` ARE FOUND WITH THE SAME LIST
-// THE SCAN USES, and that is a correction rather than tidiness.
-//
-// Both commands carried their own hand-written set of value-taking flags. Both
-// sets were short: `diff` knew about `--lang`, `rank` about `--top` and
-// `--lang`, and neither knew about `--config`. So `rank run.json --config x.json`
-// put `x.json` on the list of snapshots to read, the read failed, and the
-// command exited 2 — reported by the README gate, which runs every command the
-// documentation shows.
-//
-// One list, in src/args.mjs, and a new value-taking flag has one place to be
-// added rather than three.
-/**
- * @param {string[]} argv
- * @returns {string[]}
- */
-const positionals = (argv) => {
-  /** @type {string[]} */
-  const out = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === undefined) continue;
-    if (a === '-q' || a.startsWith('--')) {
-      if (a.startsWith('--') && VALUE_FLAGS.has(a.slice(2))) i++;
-      continue;
+  // THE POSITIONAL ARGUMENTS OF `diff` AND `rank` ARE FOUND WITH THE SAME LIST
+  // THE SCAN USES, and that is a correction rather than tidiness.
+  //
+  // Both commands carried their own hand-written set of value-taking flags. Both
+  // sets were short: `diff` knew about `--lang`, `rank` about `--top` and
+  // `--lang`, and neither knew about `--config`. So `rank run.json --config x.json`
+  // put `x.json` on the list of snapshots to read, the read failed, and the
+  // command exited 2 — reported by the README gate, which runs every command the
+  // documentation shows.
+  //
+  // One list, in src/args.mjs, and a new value-taking flag has one place to be
+  // added rather than three.
+  /**
+   * @param {string[]} argv
+   * @returns {string[]}
+   */
+  const positionals = (argv) => {
+    /** @type {string[]} */
+    const out = [];
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === undefined) continue;
+      if (a === '-q' || a.startsWith('--')) {
+        if (a.startsWith('--') && VALUE_FLAGS.has(a.slice(2))) i++;
+        continue;
+      }
+      out.push(a);
     }
-    out.push(a);
-  }
-  return out;
-};
+    return out;
+  };
 
-if (cmd === 'diff') {
-  const { readSnapshot, printDiff } = await import(mod('snapshot.mjs'));
-  const files = positionals(rest);
-  if (files.length !== 2) {
-    console.error(t('diffNeedsTwo'));
-    process.exit(2);
-  }
-  const prevFile = files[0];
-  const currFile = files[1];
-  if (prevFile === undefined || currFile === undefined) {
-    console.error(t('diffNeedsTwo'));
-    process.exit(2);
-  }
-  const d = printDiff(readSnapshot(prevFile), readSnapshot(currFile),
-    { showUnchanged: rest.includes('--all') });
-  // The exit code carries information for CI: 1 = there are new findings.
-  process.exit(d.added.length ? 1 : 0);
-}
-
-if (cmd === 'rank') {
-  const { readSnapshot } = await import(mod('snapshot.mjs'));
-  const { printRanking } = await import(mod('rank.mjs'));
-  const files = positionals(rest);
-  const top = Number(valueOf(rest, 'top', 20)) || 20;
-  if (files.length === 0) {
-    console.error(t('rankNeedsOne'));
-    process.exit(2);
-  }
-  /** @type {import('../src/types.mjs').ScanResult[]} */
-  const snaps = [];
-  for (const f of files) {
-    // A SNAPSHOT THAT WILL NOT READ STOPS THE COMMAND. Skipping it and ranking
-    // the rest would print a shorter list with no explanation — a smaller
-    // number that reads as an improvement.
-    try {
-      snaps.push(readSnapshot(f));
-    } catch (e) {
-      const err = /** @type {unknown} */ (e);
-      console.error(t('snapshotUnreadable', f, errorCode(err)));
+  if (cmd === 'diff') {
+    const { readSnapshot, printDiff } = await import(mod('snapshot.mjs'));
+    const files = positionals(rest);
+    if (files.length !== 2) {
+      console.error(t('diffNeedsTwo'));
       process.exit(2);
     }
+    const prevFile = files[0];
+    const currFile = files[1];
+    if (prevFile === undefined || currFile === undefined) {
+      console.error(t('diffNeedsTwo'));
+      process.exit(2);
+    }
+    const d = printDiff(readSnapshot(prevFile), readSnapshot(currFile),
+      { showUnchanged: rest.includes('--all') });
+    // The exit code carries information for CI: 1 = there are new findings.
+    process.exit(d.added.length ? 1 : 0);
   }
-  printRanking(snaps, { top });
-  process.exit(0);
-}
 
-// INPUT VALIDATION — one place, before anything is parsed. Without it a
-// non-existent path produces a raw ENOENT with a stack trace, which reads as
-// "the tool crashed" rather than "you mistyped a path". It is safe to exit here
-// because no wasm grammar has been loaded yet.
-{
-  const { requireDirectory } = await import(mod('input.mjs'));
-  requireDirectory(firstPositional(rest), command.arg);
-}
+  if (cmd === 'rank') {
+    const { readSnapshot } = await import(mod('snapshot.mjs'));
+    const { printRanking } = await import(mod('rank.mjs'));
+    const files = positionals(rest);
+    const top = Number(valueOf(rest, 'top', 20)) || 20;
+    if (files.length === 0) {
+      console.error(t('rankNeedsOne'));
+      process.exit(2);
+    }
+    /** @type {import('../src/types.mjs').ScanResult[]} */
+    const snaps = [];
+    for (const f of files) {
+      // A SNAPSHOT THAT WILL NOT READ STOPS THE COMMAND. Skipping it and ranking
+      // the rest would print a shorter list with no explanation — a smaller
+      // number that reads as an improvement.
+      try {
+        snaps.push(readSnapshot(f));
+      } catch (e) {
+        const err = /** @type {unknown} */ (e);
+        console.error(t('snapshotUnreadable', f, errorCode(err)));
+        process.exit(2);
+      }
+    }
+    printRanking(snaps, { top });
+    process.exit(0);
+  }
 
-const moduleName = command.module;
-if (!moduleName) {
-  usage(2);
-}
-process.argv = [process.argv[0] ?? 'node', path.join(SRC, moduleName), ...rest];
-try {
-  await import(mod(moduleName));
-} catch (err) {
-  if (!isFatalStop(err)) reportFatal(err);
+  // INPUT VALIDATION — one place, before anything is parsed. Without it a
+  // non-existent path produces a raw ENOENT with a stack trace, which reads as
+  // "the tool crashed" rather than "you mistyped a path". It is safe to exit here
+  // because no wasm grammar has been loaded yet.
+  {
+    const { requireDirectory } = await import(mod('input.mjs'));
+    requireDirectory(firstPositional(rest), command.arg);
+  }
+
+  const moduleName = command.module;
+  if (!moduleName) {
+    usage(2);
+  }
+  process.argv = [process.argv[0] ?? 'node', path.join(SRC, moduleName), ...rest];
+  try {
+    await import(mod(moduleName));
+  } catch (err) {
+    if (!isFatalStop(err)) reportFatal(err);
+  }
 }

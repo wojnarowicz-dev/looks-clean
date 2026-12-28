@@ -1045,6 +1045,60 @@ check('neither silence is left uncounted',
     names.join(', '));
 }
 
+// Default exclusions must not treat an ancestor or scan root named Test/Build
+// as `test/` or `build/`. Declaration files stay excluded case-insensitively.
+{
+  const parent = path.join(TMP, 'Test', 'Build');
+  const proj = path.join(parent, 'app');
+  fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+  fs.mkdirSync(path.join(proj, 'Build'), { recursive: true });
+  fs.mkdirSync(path.join(proj, 'test'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'src', 'a.js'), 'export const n = 1;\n');
+  fs.writeFileSync(path.join(proj, 'Build', 'keep.js'), 'export const b = 1;\n');
+  fs.writeFileSync(path.join(proj, 'test', 'skip.js'), 'export const t = 1;\n');
+  fs.writeFileSync(path.join(proj, 'src', 'api.D.TS'), 'export type X = string;\n');
+  const cfg = loadConfig([], proj);
+  const collected = collectFiles(proj, cfg);
+  const names = collected.script.map(f => relFromRoot(proj, f));
+  check('a scan root under ancestors named Test and Build still reads source files',
+    names.includes('src/a.js'),
+    names.join(', ') || 'no files');
+  check('a source directory named Build is not treated as build/',
+    names.includes('Build/keep.js'),
+    names.join(', ') || 'no files');
+  check('a relative test/ directory is still excluded',
+    !names.includes('test/skip.js'),
+    names.join(', '));
+  check('api.D.TS stays excluded under the default declaration patterns',
+    !names.some(n => n.toLowerCase().endsWith('.d.ts')),
+    names.join(', '));
+}
+
+// Returning false is an existsSync shim only when the function is existsSync
+// AND the guarded call is accessSync/statSync/lstatSync.
+{
+  const statDir = path.join(TMP, 'stat-false');
+  fs.mkdirSync(statDir, { recursive: true });
+  fs.writeFileSync(path.join(statDir, 'meta.js'),
+    "const fs = require('fs');\n" +
+    "function readMeta(p) {\n" +
+    "  try { return fs.statSync(p); }\n" +
+    "  catch { return false; }\n" +
+    "}\n" +
+    "function existsSync(p) {\n" +
+    "  try { return fs.readFileSync(p, 'utf8'); }\n" +
+    "  catch { return false; }\n" +
+    "}\n");
+  const stat = scan(statDir);
+  const swallowedStat = stat ? stat.snap.findings.filter(f => f.rule === 'swallowed') : [];
+  check('a statSync catch that returns false is still flagged as swallowed',
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 4),
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 4) ? 'meta.js:4' : 'missed readMeta');
+  check('existsSync that catches readFileSync and returns false is still flagged',
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 8),
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 8) ? 'meta.js:8' : 'missed existsSync/readFile');
+}
+
 // ---------------------------------------------------------------- the controls
 //
 // A tool that has stopped matching anything passes everything above.

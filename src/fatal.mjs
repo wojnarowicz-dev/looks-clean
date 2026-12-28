@@ -119,9 +119,13 @@ export function installFatalHandlers() {
   process.on('uncaughtException', err => {
     if (isFatalStop(err)) return;
     reportFatal(err);
+    // Returning from this handler leaves Node running, and later code can
+    // replace exit 2 with 0. Last-chance handlers have to stop the process.
+    process.exit(2);
   });
   process.on('unhandledRejection', err => {
     if (isFatalStop(err)) return;
     reportFatal(err);
+    process.exit(2);
   });
 }

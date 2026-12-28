@@ -629,6 +629,36 @@ let missingDepFailed = false;
   console.log('  ' + (debugOk ? 'PASS  ' : 'FAIL  ') +
     'DEBUG/--debug prints the stack after the one-line refusal   exit ' + debug.status);
   if (!debugOk) missingDepFailed = true;
+
+  const mcpPack = dir('missing-mcp');
+  fs.mkdirSync(path.join(mcpPack, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(mcpPack, 'src'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'bin'), path.join(mcpPack, 'bin'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'src'), path.join(mcpPack, 'src'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(mcpPack, 'package.json'));
+  fs.rmSync(path.join(mcpPack, 'src', 'mcp.mjs'));
+  const mcpMiss = spawnSync(process.execPath,
+    [path.join(mcpPack, 'bin', 'looks-clean.mjs'), 'mcp', '--lang', 'en'],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const mcpErr = String(mcpMiss.stderr || '');
+  const mcpOk = mcpMiss.status === 2 &&
+    /missing dependency/.test(mcpErr) &&
+    !/Unknown command/.test(mcpErr) &&
+    String(mcpMiss.stdout || '') === '';
+  console.log('  ' + (mcpOk ? 'PASS  ' : 'FAIL  ') +
+    'failed mcp startup exits 2 without falling through to help   exit ' + mcpMiss.status);
+  if (!mcpOk) missingDepFailed = true;
+
+  const halt = spawnSync(process.execPath, ['--input-type=module', '-e',
+    "import { installFatalHandlers } from " + JSON.stringify(path.join(ROOT, 'src', 'fatal.mjs')) + ";" +
+    "installFatalHandlers();" +
+    "setTimeout(() => process.exit(0), 40);" +
+    "throw new Error('boom');"],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const haltOk = halt.status === 2;
+  console.log('  ' + (haltOk ? 'PASS  ' : 'FAIL  ') +
+    'uncaught exception handler exits 2 and does not continue   exit ' + halt.status);
+  if (!haltOk) missingDepFailed = true;
 }
 
 if (silent.length || crashed.length || wrongExit.length || propertyFailed || verdictFailed || missingDepFailed) process.exit(1);

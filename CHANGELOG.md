@@ -19,17 +19,24 @@ notes that used to sit at the top of the README.
   The missing-package line is ASCII:
   `looks-clean: missing dependency "web-tree-sitter". Run "npm ci" first.`
   The process sets `exitCode = 2` rather than calling `process.exit(2)`.
-  `--format json` and `--format sarif` leave stdout empty on that exit.
-  The stack prints only with `DEBUG=1` or `--debug`.
+  Last-chance `uncaughtException` and `unhandledRejection` handlers then
+  terminate with `process.exit(2)`, so later code cannot replace that code
+  with 0. A failed `mcp` start stops after the refusal and does not fall
+  through to the command dispatcher. `--format json` and `--format sarif`
+  leave stdout empty on that exit. The stack prints only with `DEBUG=1` or
+  `--debug`.
 * **Cleanup catches are recognised only narrowly; excuse comments are not.**
-  A catch that only calls `close`, `abort`, `destroy`, or `unlink`, and a
-  Node compatibility shim that returns `false` from `existsSync`, are left
-  alone. `catch { /* intentional ... */ }` and a bare `catch {}` around
+  A catch that only calls `close`, `abort`, `destroy`, or `unlink` is left
+  alone. A Node compatibility shim is left alone only when the function is
+  `existsSync` and the guarded call is `accessSync`, `statSync`, or
+  `lstatSync`. `catch { /* intentional ... */ }` and a bare `catch {}` around
   `JSON.parse` or `readFile` are still reported. Swallowed findings with no
   neighbours (`alone=true`, peers 0/0) are printed under a separate
   observations heading and ranked below peer-contrast findings.
 * **Paths and source text are normalised for Windows.** Relative paths use
-  `/` and no leading `./`. Declaration matchers and exclusions are
+  `/` and no leading `./`. Exclusion matching uses the path relative to the
+  scan root, so an ancestor named `Test` or `Build` does not hide the
+  project. Declaration files and non-product/test rules stay
   case-insensitive. Symlinks are skipped. A UTF-8 BOM is stripped, `\r\n`
   is accepted, and collected files are sorted.
 * **Marketplace and Claude Code plugin listing metadata.**
