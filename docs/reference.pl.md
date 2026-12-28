@@ -76,12 +76,12 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 
 <!-- lc:claim name=rules value=4 -->
 <!-- lc:claim name=rulesNeedingPopulation value=3 -->
-<!-- lc:claim name=layers value=15 -->
+<!-- lc:claim name=layers value=16 -->
 <!-- lc:claim name=knownAnswers value=7 -->
 <!-- lc:claim name=knownAnswersInScope value=6 -->
 <!-- lc:claim name=families value=9 -->
 <!-- lc:claim name=languages value=2 -->
-<!-- lc:claim name=messages value=161 -->
+<!-- lc:claim name=messages value=172 -->
 <!-- lc:claim name=fixtureFindings value=7 -->
 <!-- lc:claim name=fixturePlanted value=4 -->
 <!-- lc:claim name=cleanFindings value=0 -->
@@ -611,12 +611,14 @@ Wszystko przyjmuje `--lang pl`.
 | polecenie | |
 |---|---|
 | `scan <dir>` | cztery reguły na drzewie JavaScript, TypeScript, Java albo Dart |
+| `init [dir]` | zapisuje `.github/workflows/looks-clean.yml` (`--dry-run` wypisuje; `--force` nadpisuje) |
 | `rank <run.json> [...]` | jedna lista ponad zapisami — co czytać pierwsze |
 | `diff <a.json> <b.json>` | co doszło, co zniknęło, co się zmieniło |
 | `rules` | cztery reguły i to, która potrzebuje sąsiadów |
 
 Flagi: `--rule`, `--layer`, `--minpop`, `--top`, `--verbose`, `--all`,
-`--json`, `--config`, `--include-generated`, `--lang`, `--help`, `--version`.
+`--json`, `--config`, `--include-generated`, `--lang`, `--help`, `--version`,
+`--dry-run`, `--force`.
 
 Kody wyjścia: `0` nic nowego, `1` są nowe zgłoszenia, `2` problem jest po
 stronie wejścia.

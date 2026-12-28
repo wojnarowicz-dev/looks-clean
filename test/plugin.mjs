@@ -12,6 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const MANIFEST = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const COMMAND = path.join(ROOT, 'commands', 'looks-clean.md');
+const INIT_COMMAND = path.join(ROOT, 'commands', 'looks-clean-init.md');
 const SKILL = path.join(ROOT, 'skills', 'looks-clean', 'SKILL.md');
 const MARKETPLACE = path.join(ROOT, '.claude-plugin', 'marketplace.json');
 const BIN = 'bin/looks-clean.mjs';
@@ -78,6 +79,22 @@ if (fs.existsSync(COMMAND)) {
     /exit code/i.test(body), '');
   check('the command forbids silencing checks',
     /without silencing|do not mute|do not silence|never mute/i.test(body), '');
+}
+
+check('commands/looks-clean-init.md exists', fs.existsSync(INIT_COMMAND), INIT_COMMAND);
+if (fs.existsSync(INIT_COMMAND)) {
+  const body = fs.readFileSync(INIT_COMMAND, 'utf8');
+  check('commands/looks-clean-init.md is non-empty', body.trim().length > 0, body.trim().length + ' chars');
+  check('the init command runs the bundled CLI with --dry-run',
+    body.includes(BUNDLED + ' init --dry-run'), BUNDLED + ' init --dry-run');
+  check('commands/looks-clean-init.md does not invoke npx',
+    !/\bnpx\b/.test(body), /\bnpx\b/.test(body) ? 'found npx' : 'no npx');
+  check('the init command YAML description is a single string',
+    /^---\n(?:.*\n)*?description: [^\n]+\n/m.test(body) &&
+      !/^description:\s*[\[|>]/m.test(body),
+    '');
+  check('the init command writes the workflow only after confirmation',
+    /confirm/i.test(body) && body.includes('.github/workflows/looks-clean.yml'), '');
 }
 
 check('skills/looks-clean/SKILL.md exists', fs.existsSync(SKILL), SKILL);

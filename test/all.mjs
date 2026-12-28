@@ -43,6 +43,7 @@ const LAYERS = [
   ['sarif', 'SARIF 2.1.0 output schema and CLI'],
   ['mcp', 'MCP stdio JSON-RPC 2.0 server'],
   ['plugin', 'the Claude Code plugin manifest and command'],
+  ['init', 'init writes a workflow, and only when asked'],
   ['known-answers', 'the seven hand-traced defects'],
   // LAST, AND IT REACHES FURTHEST OUT. It packs the repository, installs the
   // tarball and runs the tool the way a reader receives it, which needs the

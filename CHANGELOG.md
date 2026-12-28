@@ -5,6 +5,11 @@ notes that used to sit at the top of the README.
 
 ## Unreleased
 
+* **Optional `looks-clean init` writes a pinned GitHub Actions workflow.**
+  `--dry-run` prints `.github/workflows/looks-clean.yml` and writes nothing.
+  An existing file is kept unless `--force` is given. The command never runs
+  on install. Claude Code: `/looks-clean-init` previews the workflow with the
+  bundled CLI and writes the file only after the user confirms.
 * **Claude Code can install this repository as a plugin.**
   `.claude-plugin/plugin.json` names the plugin. `commands/looks-clean.md` and
   `skills/looks-clean/SKILL.md` tell Claude Code to run the bundled CLI with

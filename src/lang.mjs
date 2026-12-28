@@ -289,6 +289,7 @@ const S = {
   // translation waiting to be noticed by somebody who does not speak it.
   'listConjunction': { en: 'or', pl: 'albo' },
   'cmdScan': { en: 'Scan a {0} tree with all four rules.', pl: 'Przeskanuj drzewo {0} wszystkimi czterema regulami.' },
+  'cmdInit': { en: 'Write a GitHub Actions workflow for this project. Optional; never runs on install.', pl: 'Zapisz workflow GitHub Actions dla tego projektu. Opcjonalne; nigdy nie startuje przy instalacji.' },
   'cmdDiff': { en: 'Difference between two saved runs: what appeared, what is gone, what changed.', pl: 'Roznica miedzy dwoma zapisami: co doszlo, co zniknelo, co sie zmienilo.' },
   'cmdRank': { en: 'One ranked list across saved runs — what to read first.', pl: 'Jedna lista ponad zapisami — co czytac pierwsze.' },
   'cmdRules': { en: 'What the four rules are, and which of them needs neighbours.', pl: 'Czym sa cztery reguly i ktora z nich potrzebuje sasiadow.' },
@@ -333,6 +334,24 @@ const S = {
   'ruleDesc.same-answer': {
     en: 'A function whose failure path and empty path end in the same expression.',
     pl: 'Funkcja, ktorej sciezka awarii i sciezka pustki koncza sie tym samym wyrazeniem.' },
+
+  // ---------------------------------------------------------------- init
+  'initUnknownFlag': { en: 'Unknown flag for init: {0}', pl: 'Nieznana flaga dla init: {0}' },
+  'initDetected': { en: 'detected: {0}', pl: 'wykryto: {0}' },
+  'initMarkers': { en: 'markers: {0}', pl: 'znaczniki: {0}' },
+  'initNoMarkers': { en: '(none at the project root)', pl: '(brak w katalogu projektu)' },
+  'initNoSupportedSources': {
+    en: 'no {0} sources found; the workflow still scans this directory',
+    pl: 'nie znaleziono zrodel {0}; workflow i tak skanuje ten katalog' },
+  'initWrote': { en: 'wrote {0}', pl: 'zapisano {0}' },
+  'initOverwrote': { en: 'overwrote {0}', pl: 'nadpisano {0}' },
+  'initExists': {
+    en: '{0} already exists. Refusing to overwrite.',
+    pl: '{0} juz istnieje. Odmawiam nadpisania.' },
+  'initExistsHint': {
+    en: 'Re-run with --force to overwrite, or --dry-run to print the workflow.',
+    pl: 'Uruchom ponownie z --force, zeby nadpisac, albo z --dry-run, zeby wypisac workflow.' },
+  'initWriteFailed': { en: 'Could not write {0}: {1}', pl: 'Nie udalo sie zapisac {0}: {1}' },
 };
 
 function fmt(s, args) {

@@ -44,6 +44,7 @@ export function help(COMMANDS, code = 0) {
   w(t('helpStart3'));
   w('');
   w(t('helpExamples'));
+  w('  npx looks-clean init --dry-run');
   w('  npx looks-clean scan  ./src --rule no-timeout');
   w('  npx looks-clean scan  ./web --layer dir --minpop 4 --verbose');
   w('  npx looks-clean scan  ./src --format github');

@@ -104,8 +104,9 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 
 ## GitHub Action
 
-Copy this into `.github/workflows/looks-clean.yml`. Exit `1` fails the job;
-exit `2` means the scan could not look, and that is not a clean result.
+Copy this into `.github/workflows/looks-clean.yml`, or run `looks-clean init`
+(`--dry-run` prints the file). Claude Code: `/looks-clean-init`. Exit `1` fails
+the job; exit `2` means the scan could not look, and that is not a clean result.
 
 ```yaml
 name: Silent Failure Audit

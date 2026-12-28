@@ -53,7 +53,8 @@
     "packaged": "node test/packaged.mjs",
     "sarif": "node test/sarif.mjs",
     "mcp": "node test/mcp.mjs",
-    "plugin": "node test/plugin.mjs"
+    "plugin": "node test/plugin.mjs",
+    "init": "node test/init.mjs"
   },
   "keywords": [
     "static-analysis",

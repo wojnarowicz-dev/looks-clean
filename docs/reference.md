@@ -75,12 +75,12 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 
 <!-- lc:claim name=rules value=4 -->
 <!-- lc:claim name=rulesNeedingPopulation value=3 -->
-<!-- lc:claim name=layers value=15 -->
+<!-- lc:claim name=layers value=16 -->
 <!-- lc:claim name=knownAnswers value=7 -->
 <!-- lc:claim name=knownAnswersInScope value=6 -->
 <!-- lc:claim name=families value=9 -->
 <!-- lc:claim name=languages value=2 -->
-<!-- lc:claim name=messages value=161 -->
+<!-- lc:claim name=messages value=172 -->
 <!-- lc:claim name=fixtureFindings value=7 -->
 <!-- lc:claim name=fixturePlanted value=4 -->
 <!-- lc:claim name=cleanFindings value=0 -->
@@ -623,12 +623,14 @@ only what is NEW since last time is shown. After `npm i -g` the command is
 | command | |
 |---|---|
 | `scan <dir>` | run the four rules over a JavaScript, TypeScript, Java or Dart tree |
+| `init [dir]` | write `.github/workflows/looks-clean.yml` (`--dry-run` prints it; `--force` overwrites) |
 | `rank <run.json> [...]` | one ranked list across saved runs — what to read first |
 | `diff <a.json> <b.json>` | what appeared, what is gone, what changed |
 | `rules` | the four rules, and which of them needs neighbours |
 
 Flags: `--rule`, `--layer`, `--minpop`, `--top`, `--verbose`, `--all`,
-`--json`, `--config`, `--include-generated`, `--lang`, `--help`, `--version`.
+`--json`, `--config`, `--include-generated`, `--lang`, `--help`, `--version`,
+`--dry-run`, `--force`.
 
 Exit codes: `0` nothing new, `1` there are new findings, `2` your input is the
 problem.
