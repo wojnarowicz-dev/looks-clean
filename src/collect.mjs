@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parserFor, syntaxFor } from './parser.mjs';
-import { SOURCE_EXT, PAGE_EXT } from './languages.mjs';
+import { SOURCE_EXT, PAGE_EXT, isDeclarationFile } from './languages.mjs';
 import { tryReadSource } from './input.mjs';
 import { analyse } from './ir.mjs';
 import { errorCode } from './errors.mjs';
@@ -83,6 +83,7 @@ function countSourcesUnder(dir, budget) {
     }
     for (const e of entries) {
       if (n >= budget) break;
+      if (e.isSymbolicLink()) continue;
       if (e.isDirectory()) stack.push(path.join(e.parentPath || e.path || next, e.name));
       else if (SCRIPT_EXT.test(e.name) || HTML_EXT.test(e.name)) n++;
     }
@@ -97,6 +98,7 @@ function countSourcesUnder(dir, budget) {
  * @returns {FileBuckets}
  */
 export function collectFiles(dir, cfg, acc = null) {
+  const top = acc === null;
   if (!acc) acc = { script: [], html: [], excludedDirs: [], excludedFiles: 0, unreadableDirs: [] };
   let entries;
   try {
@@ -108,24 +110,56 @@ export function collectFiles(dir, cfg, acc = null) {
     acc.unreadableDirs.push({ dir, code: errorCode(e) });
     return acc;
   }
+  entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const e of entries) {
     const p = path.join(dir, e.name);
+    // Symlinks are skipped rather than followed. A link can point outside the
+    // tree, or back into it, and either one changes the population without
+    // changing the files a reader thinks were scanned.
+    if (e.isSymbolicLink()) continue;
     const pattern = cfg.excludedBy(p);
     if (pattern) {
       if (e.isDirectory()) {
         const counted = countSourcesUnder(p, NOT_READ_CAP);
         acc.excludedDirs.push({ dir: p, pattern, files: counted.files, capped: counted.partial });
-      } else if (SCRIPT_EXT.test(e.name) || HTML_EXT.test(e.name)) {
+      } else if (SCRIPT_EXT.test(e.name) || HTML_EXT.test(e.name) || isDeclarationFile(e.name)) {
         acc.excludedFiles++;
       }
       continue;
     }
     if (e.isDirectory()) { collectFiles(p, cfg, acc); continue; }
     if (!e.isFile()) continue;
+    // Always skip declaration files, even when excludeDefaults is off. They
+    // match the TypeScript extension and contain type-only import() nodes
+    // that are not runtime reads. The matcher is case-insensitive, so
+    // `foo.D.TS` is skipped on Windows the same way `foo.d.ts` is.
+    if (isDeclarationFile(e.name)) {
+      acc.excludedFiles++;
+      continue;
+    }
     if (HTML_EXT.test(e.name)) acc.html.push(p);
     else if (SCRIPT_EXT.test(e.name)) acc.script.push(p);
   }
+  if (top) {
+    const byPath = (/** @type {string} */ a, /** @type {string} */ b) =>
+      a.replace(/\\/g, '/').localeCompare(b.replace(/\\/g, '/'));
+    acc.script.sort(byPath);
+    acc.html.sort(byPath);
+  }
   return acc;
+}
+
+/**
+ * Relative path with forward slashes and no leading `./`.
+ *
+ * @param {string} root
+ * @param {string} file
+ * @returns {string}
+ */
+export function relFromRoot(root, file) {
+  let rel = path.relative(root, file).replace(/\\/g, '/');
+  if (rel.startsWith('./')) rel = rel.slice(2);
+  return rel || path.basename(file).replace(/\\/g, '/');
 }
 
 /**
@@ -180,7 +214,9 @@ function looksGenerated(src) {
   let longest = 0, start = 0;
   for (let i = 0; i <= src.length; i++) {
     if (i === src.length || src[i] === '\n') {
-      if (i - start > longest) longest = i - start;
+      let end = i;
+      if (end > start && src[end - 1] === '\r') end--;
+      if (end - start > longest) longest = end - start;
       if (longest >= GENERATED_LINE) return 'line of ' + longest + ' characters';
       start = i + 1;
     }
@@ -216,7 +252,7 @@ export function scriptsFromHtml(raw) {
     }
     const content = m[2] ?? '';
     const before = src.slice(0, m.index + m[0].indexOf(content));
-    out.push({ content, lineOffset: before.split('\n').length - 1 });
+    out.push({ content, lineOffset: before.split(/\r?\n/).length - 1 });
   }
   return out;
 }
@@ -237,7 +273,7 @@ export function scriptsFromHtml(raw) {
  */
 export async function readProject(files, root, { includeGenerated = false } = {}) {
   /** @param {string} f */
-  const rel = f => path.relative(root, f).replace(/\\/g, '/') || path.basename(f);
+  const rel = f => relFromRoot(root, f);
   /** @type {{ functions: FunctionSite[], handlers: HandlerSite[], reads: ReadSite[] }} */
   const all = { functions: [], handlers: [], reads: [] };
   /** @type {string[]} */

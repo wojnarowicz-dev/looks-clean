@@ -119,9 +119,19 @@ function amplifies(name, rule, direction, perturb, file) {
 }
 
 // ---------------------------------------------------------------- rule 3
-amplifies('take saveOrder\'s deadline away', 'no-timeout', 'up', dir =>
-  edit(dir, 'net.js', "    signal: AbortSignal.timeout(8000),\n  });\n  return res.json();\n}\n\n// THE PLANTED DEVIATION",
-    "  });\n  return res.json();\n}\n\n// THE PLANTED DEVIATION"));
+// Removing one deadline from a 3-safe/1-odd layer makes a 50/50 tie, which
+// is no longer a minority. Adding a second unguarded read keeps odd < safe
+// and must increase the finding count.
+amplifies('add a second fetch with no deadline', 'no-timeout', 'up', dir =>
+  edit(dir, 'net.js', "module.exports = { saveOrder, saveProfile, saveNote, saveTag };",
+    "async function saveDraft(url, body) {\n" +
+    "  const res = await fetch(url + '/draft', {\n" +
+    "    method: 'POST',\n" +
+    "    body: JSON.stringify(body),\n" +
+    "  });\n" +
+    "  return res.json();\n" +
+    "}\n\n" +
+    "module.exports = { saveOrder, saveProfile, saveNote, saveTag, saveDraft };"));
 
 amplifies('give saveProfile a deadline', 'no-timeout', 'gone', dir =>
   edit(dir, 'net.js', "    body: JSON.stringify(body),\n  });\n  return res.json();\n}\n\nasync function saveNote",

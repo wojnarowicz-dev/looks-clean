@@ -5,8 +5,8 @@
 // from the help text was the single string that bypassed the dictionary — so
 // with English as the default, the first screen a visitor saw was in Polish.
 // One file, one path through `t()`, and that cannot happen again.
-import { t } from '../src/lang.mjs';
-import { languagesJoined } from '../src/languages.mjs';
+import { t } from './lang.mjs';
+import { languagesJoined } from './languages.mjs';
 
 /**
  * @param {Record<string, { arg: string, descKey: string, options: string | null }>} COMMANDS

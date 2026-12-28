@@ -72,7 +72,9 @@ walk(path.join(REPO, 'bin'));
 // lines of the examples, which are commands and not prose.
 const EXEMPT = new Set([
   path.join(REPO, 'src', 'lang.mjs'),
-  path.join(REPO, 'bin', 'usage.mjs'),
+  path.join(REPO, 'src', 'usage.mjs'),
+  path.join(REPO, 'bin', 'looks-clean.mjs'),
+  path.join(REPO, 'bin', 'action-summary.mjs'),
 ]);
 
 const PROSE = /^[^'"`]*?(console\.(log|error|warn))\s*\(\s*(['"])([^'"]{12,})\3/;

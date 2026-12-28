@@ -86,10 +86,10 @@ export function requireFile(pathArg, label) {
 // The decode is NOT refused — a project with one badly saved file should still
 // be analysable. It is reported once, at the end of the run, naming the files.
 //
-// `buf.toString('utf8')` stays the returned value on purpose. Decoding through
-// TextDecoder instead would strip a BOM and shift every offset by one character,
-// moving line numbers and therefore fingerprints. The strict decoder below only
-// ANSWERS THE QUESTION "was this valid UTF-8"; it never supplies the text.
+// The strict decoder below only ANSWERS THE QUESTION "was this valid UTF-8";
+// it never supplies the text. A leading UTF-8 BOM is stripped after decoding:
+// leaving U+FEFF in the source makes the first token on Windows-saved files
+// unreadable to the parser, and a BOM is not a line, so line numbers stay put.
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 /** @type {string[]} */
 const notUtf8 = [];
@@ -107,7 +107,9 @@ export function readSource(file) {
   } catch {
     if (!notUtf8.includes(file)) notUtf8.push(file);
   }
-  return buf.toString('utf8');
+  let text = buf.toString('utf8');
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  return text;
 }
 
 /**

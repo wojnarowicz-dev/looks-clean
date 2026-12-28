@@ -62,6 +62,7 @@ export const DEFAULT_EXCLUDE = [
   '**/*.min.js', '**/*.bundle.js', '**/*.map',
   '**/test/**', '**/tests/**', '**/spec/**', '**/__tests__/**',
   '**/*.test.*', '**/*.spec.*',
+  '**/*.d.ts', '**/*.d.mts', '**/*.d.cts',
 ];
 
 export const CONFIG_NAME = '.looks-clean.json';
@@ -92,7 +93,10 @@ function toRegExp(pattern) {
       out += c;
     }
   }
-  return new RegExp('^' + out + '$');
+  // Case-insensitive: Windows and default macOS volumes treat `foo.D.TS` and
+  // `foo.d.ts` as the same name, and an exclusion that only matched one
+  // spelling would read a declaration file on those systems.
+  return new RegExp('^' + out + '$', 'i');
 }
 
 /**
@@ -166,7 +170,11 @@ export function loadConfig(argv = [], root = process.cwd()) {
   }
 
   /** @param {unknown} p */
-  const norm = p => String(p).replace(/\\/g, '/');
+  const norm = p => {
+    let s = String(p).replace(/\\/g, '/');
+    if (s.startsWith('./')) s = s.slice(2);
+    return s;
+  };
   /** @type {Map<string, string[] | null>} */
   const fileLinesCache = new Map();
 
@@ -220,8 +228,12 @@ export function loadConfig(argv = [], root = process.cwd()) {
       if (!absFile || !line) return null;
       let lines = fileLinesCache.get(absFile);
       if (lines === undefined) {
+        try {
+          let text = fs.readFileSync(absFile, 'utf8');
+          if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+          lines = text.split(/\r?\n/);
+        }
         // looks-clean: ok — an unreadable file yields no mute, so the finding is shown rather than hidden
-        try { lines = fs.readFileSync(absFile, 'utf8').split(/\r?\n/); }
         catch { lines = null; }
         fileLinesCache.set(absFile, lines);
       }

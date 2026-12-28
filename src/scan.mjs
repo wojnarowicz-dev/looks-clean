@@ -25,8 +25,11 @@ import { score } from './rank.mjs';
 import { loadConfig } from './config.mjs';
 import { extensionsShort } from './languages.mjs';
 import { errorCode, errorMessage, errorWithCode } from './errors.mjs';
+import { installFatalHandlers, stopAfterFatal } from './fatal.mjs';
 
 import { RULES, RULE_IDS } from './rules/index.mjs';
+
+installFatalHandlers();
 
 /** @typedef {import('./types.mjs').Finding} Finding */
 /** @typedef {import('./types.mjs').ScanResult} ScanResult */
@@ -237,7 +240,13 @@ const files = collectFiles(/** @type {string} */ (ROOT), cfg);
   }
 }
 
-const ir = await readProject(files, /** @type {string} */ (ROOT), { includeGenerated: hasFlag(argv, 'include-generated') });
+/** @type {Awaited<ReturnType<typeof readProject>>} */
+let ir;
+try {
+  ir = await readProject(files, /** @type {string} */ (ROOT), { includeGenerated: hasFlag(argv, 'include-generated') });
+} catch (err) {
+  stopAfterFatal(err);
+}
 
 // ------------------------------------------------------------------ rules
 const ctx = { minpop: MINPOP, layerMode: LAYER, root: ROOT };
@@ -361,15 +370,17 @@ console.log(t('scanPerRule', RULE_IDS.filter(id => perRule.has(id))
 // rules now say WHY they went quiet instead of the reader guessing from prose.
 const tooFew = skipped.filter(s => s.cause === 'too-few-peers');
 const noConvention = skipped.filter(s => s.cause === 'no-convention');
+const notMinority = skipped.filter(s => s.cause === 'not-minority');
 if (tooFew.length) console.log(t('scanSkipped', tooFew.length));
 if (noConvention.length) console.log(t('scanNoConvention', noConvention.length));
+if (notMinority.length) console.log(t('scanNotMinority', notMinority.length));
 diffHeader(w);
 
 // The population check comes AFTER the header, so the numbers that explain it
 // are already on screen when the sentence appears.
 {
   const none = noPopulation(ir.handlers.length + ir.reads.length + ir.functions.length,
-    findings.length + noConvention.length, MINPOP);
+    findings.length + noConvention.length + notMinority.length, MINPOP);
   if (none) { console.log(''); console.log(none); }
 }
 console.log('');
@@ -404,7 +415,23 @@ for (const f of w.toShow) {
   if (!first.alsoBreaks.includes(f.rule)) first.alsoBreaks.push(f.rule);
 }
 
-for (const [i, f] of entries.slice(0, TOP).entries()) print(f, i + 1);
+// Peer-contrast findings first, then alone=true observations. The two used to
+// share one numbered list, so a catch with peers 0/0 sat next to a measured
+// deviation and read as the same kind of claim.
+const isAlone = (/** @type {Finding} */ f) =>
+  f.rule === 'swallowed' && Boolean(f.detail && f.detail.alone);
+const measured = entries.filter(f => !isAlone(f));
+const alone = entries.filter(isAlone);
+const shown = [...measured, ...alone].slice(0, TOP);
+let printedAloneHead = false;
+for (const [i, f] of shown.entries()) {
+  if (isAlone(f) && !printedAloneHead) {
+    console.log(t('scanAloneHead', alone.length));
+    console.log('');
+    printedAloneHead = true;
+  }
+  print(f, i + 1);
+}
 
 if (entries.length > TOP) console.log(t('moreFindings', entries.length - TOP));
 

@@ -96,6 +96,10 @@ export const RETHROW_TYPES = new Set(['throw_statement']);
 /** @param {TsNode | null | undefined} node */
 export const isBlock = node => !!node && node.type === 'block';
 
+/** Java has no type-position import() calls. */
+/** @param {TsNode} _node */
+export const isTypeOnlyCall = (_node) => false;
+
 /** @param {TsNode} node */
 export const isCall = node =>
   node.type === 'method_invocation' || node.type === 'object_creation_expression';

@@ -46,6 +46,22 @@ export const SOURCE_EXTENSIONS = LANGUAGES.flatMap(l => l.extensions);
 export const SOURCE_EXT = new RegExp('\\.(' + SOURCE_EXTENSIONS.join('|') + ')$', 'i');
 export const PAGE_EXT = new RegExp('\\.(' + PAGE_EXTENSIONS.join('|') + ')$', 'i');
 
+// DECLARATION FILES ARE NOT RUNTIME SOURCE. `.d.ts` ends in `.ts`, so the
+// TypeScript matcher above would otherwise read them. A type-only
+// `import("...")` in a declaration file is not a dynamic import that can hang,
+// and a scan of oven-sh/bun showed that treating those nodes as reads produced
+// almost every finding in `packages/`.
+export const DECLARATION_EXT = /\.d\.[cm]?ts$/i;
+
+/**
+ * @param {string} file
+ * @returns {boolean}
+ */
+export function isDeclarationFile(file) {
+  const base = String(file || '').replace(/\\/g, '/').split('/').pop() || '';
+  return DECLARATION_EXT.test(base);
+}
+
 /** `.js .mjs .cjs .jsx .ts .mts .tsx .java .dart` — for the sentence about what is read. */
 export const extensionsSpaced = () => SOURCE_EXTENSIONS.map(e => '.' + e).join(' ');
 

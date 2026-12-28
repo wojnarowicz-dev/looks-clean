@@ -67,6 +67,11 @@ export function components(meta = {}) {
 // it take the banner anyway is that instruction quietly lost.
 const RULE_WEIGHT = { swallowed: 0.5 };
 
+// A swallowed finding with no neighbours is a plain observation (peers 0/0).
+// It stays in the record, and it is scored below a swallowed finding that
+// actually compared itself with peers, so the two cannot share a rank.
+const ALONE_WEIGHT = 0.5;
+
 /**
  * @param {FindingMeta | null | undefined} meta
  * @param {string} rule
@@ -74,7 +79,8 @@ const RULE_WEIGHT = { swallowed: 0.5 };
  */
 export function score(meta, rule) {
   const c = components(meta);
-  const w = RULE_WEIGHT[/** @type {keyof typeof RULE_WEIGHT} */ (rule)] ?? 1;
+  const w = (RULE_WEIGHT[/** @type {keyof typeof RULE_WEIGHT} */ (rule)] ?? 1) *
+    (rule === 'swallowed' && c.peers === 0 ? ALONE_WEIGHT : 1);
   return Math.round(100 * c.conventionality * c.population * c.rarity * w);
 }
 

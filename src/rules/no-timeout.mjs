@@ -129,6 +129,23 @@ export function run(ir, ctx) {
       continue;
     }
 
+    // THE ODD ONE OUT HAS TO BE ODD. A finding is allowed only when
+    // `odd > 0 && safe > 0 && odd < safe`. A 50/50 tie is not an outlier, and
+    // a layer with one guarded read and 179 bare ones is a layer whose
+    // convention is "no timeout". Flagging the majority as outliers is the
+    // opposite of the sentence this rule exists to say.
+    const odd = bare.length;
+    const safe = guarded.length;
+    if (!(odd > 0 && safe > 0 && odd < safe)) {
+      skipped.push({
+        rule: id, file: r.file, line: r.line,
+        label: t('r3Label', r.fnName, r.callee),
+        cause: 'not-minority',
+        reason: t('notMinority', safe, odd),
+      });
+      continue;
+    }
+
     // The fix names the mechanism the neighbours already use, not a mechanism
     // in general. The commonest one wins, so the advice matches the file.
     /** @type {Map<string, number>} */
