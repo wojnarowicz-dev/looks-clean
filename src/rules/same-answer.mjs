@@ -36,12 +36,25 @@
 import { t } from '../lang.mjs';
 import { groupPeers, layerLabel } from '../layer.mjs';
 
+/** @typedef {import('../types.mjs').FunctionSite} FunctionSite */
+/** @typedef {import('../types.mjs').ReturnSite} ReturnSite */
+/** @typedef {import('../types.mjs').IrProject} IrProject */
+/** @typedef {import('../types.mjs').RuleContext} RuleContext */
+/** @typedef {import('../types.mjs').Finding} Finding */
+/** @typedef {import('../types.mjs').SkippedSite} SkippedSite */
+/** @typedef {import('../types.mjs').Collision} Collision */
+
 export const id = 'same-answer';
 export const needsPopulation = true;
 
 const ANONYMOUS = /^(<anonymous>|.*\(\))$/;
 
 /** The failure exits of a function, including those of its anonymous callbacks. */
+/**
+ * @param {FunctionSite} fn
+ * @param {Map<string, FunctionSite[]>} byParent
+ * @returns {ReturnSite[]}
+ */
 function failureReturns(fn, byParent) {
   const own = fn.returns.filter(r => r.path === 'failure');
   const nested = (byParent.get(fn.id) || [])
@@ -54,11 +67,20 @@ function failureReturns(fn, byParent) {
 // than at the collision keeps a function whose ONLY normal exit is a guard out
 // of the contest altogether, so it is not quoted back as a well-behaved
 // neighbour either.
+/**
+ * @param {FunctionSite} fn
+ * @returns {ReturnSite[]}
+ */
 function normalReturns(fn) {
   return fn.returns.filter(r => r.path === 'normal' && !r.guard);
 }
 
 /** The collision, or null: a value answered on both paths. */
+/**
+ * @param {FunctionSite} fn
+ * @param {Map<string, FunctionSite[]>} byParent
+ * @returns {Collision | null}
+ */
 function collision(fn, byParent) {
   if (fn.answerless) return null;
   const fails = failureReturns(fn, byParent).filter(r => r.kind === 'ambiguous');
@@ -72,7 +94,12 @@ function collision(fn, byParent) {
   return null;
 }
 
+/**
+ * @param {IrProject} ir
+ * @param {RuleContext} ctx
+ */
 export function run(ir, ctx) {
+  /** @type {Map<string, FunctionSite[]>} */
   const byParent = new Map();
   for (const f of ir.functions) {
     if (!f.parent) continue;
@@ -92,6 +119,7 @@ export function run(ir, ctx) {
   // kind of work, named by the family of external read they perform. A function
   // that reads nothing outside the program is not in this tool's subject at all
   // and is neither reported nor counted.
+  /** @type {Map<string, Map<string, number>>} */
   const familyOfFn = new Map();
   for (const r of ir.reads) {
     if (!r.fn) continue;
@@ -108,14 +136,19 @@ export function run(ir, ctx) {
   // dropped out, taking with it most of the sites where the two paths actually
   // meet. The family is looked up along the enclosing chain instead.
   const byId = new Map(ir.functions.map(f => [f.id, f]));
+  /** @type {Map<string, string | null>} */
   const cache = new Map();
+  /**
+   * @param {string} fnId
+   * @returns {string | null}
+   */
   const dominantFamily = fnId => {
-    if (cache.has(fnId)) return cache.get(fnId);
+    if (cache.has(fnId)) return cache.get(fnId) ?? null;
     let answer = null;
-    for (let id = fnId, hops = 0; id && hops < 12; hops++) {
+    for (let id = /** @type {string | null} */ (fnId), hops = 0; id && hops < 12; hops++) {
       const tally = familyOfFn.get(id);
       if (tally) {
-        answer = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+        answer = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
         break;
       }
       const f = byId.get(id);
@@ -142,7 +175,9 @@ export function run(ir, ctx) {
     hasConvention: members => members.some(m => !m._collision),
   });
 
+  /** @type {Finding[]} */
   const findings = [];
+  /** @type {SkippedSite[]} */
   const skipped = [];
 
   for (const fn of candidates) {

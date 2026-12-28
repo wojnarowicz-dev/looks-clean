@@ -23,6 +23,8 @@
 // nothing, and every handler that rethrows reads as one that swallows.
 import { normaliseText } from '../values.mjs';
 
+/** @typedef {import('../types.mjs').TsNode} TsNode */
+
 export const name = 'dart';
 
 // A function is the declaration, not the body: the returns inside it belong to
@@ -100,27 +102,43 @@ export const RETHROW_TYPES = new Set(['throw_expression', 'rethrow_expression'])
  * A `finally` cannot be mistaken for one: the grammar wraps it in a
  * `finally_clause` rather than leaving its block a direct child.
  */
+/**
+ * @param {TsNode} node
+ * @returns {boolean}
+ */
 export function isHandlerBody(node) {
   const p = node.parent;
   if (node.type !== 'block' || !p || p.type !== 'try_statement') return false;
   const blocks = namedKids(p).filter(k => k.type === 'block');
-  return blocks.length > 1 && blocks[0].id !== node.id;
+  return blocks.length > 1 && (blocks[0]?.id !== node.id);
 }
 
 export const BLOCK_TYPE = 'block';
+/** @param {TsNode | null | undefined} node */
 export const isBlock = node => !!node && node.type === 'block';
 
 /** An `if` hands its condition over by position, not by name. */
+/** @param {TsNode} node */
 export const conditionOf = node => node.namedChild(0);
 
+/** @param {TsNode} node */
 export const isCall = node => node.type === 'method_invocation';
 
+/**
+ * @param {TsNode} node
+ * @returns {TsNode[]}
+ */
 const namedKids = node => {
+  /** @type {TsNode[]} */
   const out = [];
-  for (let i = 0; i < node.namedChildCount; i++) out.push(node.namedChild(i));
+  for (let i = 0; i < node.namedChildCount; i++) {
+    const child = node.namedChild(i);
+    if (child) out.push(child);
+  }
   return out;
 };
 
+/** @param {unknown} s */
 const strip = s => normaliseText(s).replace(/<[^>]*>/g, '');
 
 /**
@@ -136,6 +154,10 @@ const strip = s => normaliseText(s).replace(/<[^>]*>/g, '');
  * Which is the same shape the supabase matcher in reads.mjs already expects, so
  * a Dart chain is recognised by the table that was written for JavaScript.
  */
+/**
+ * @param {TsNode} callNode
+ * @returns {string}
+ */
 export function calleeText(callNode) {
   if (callNode.type !== 'method_invocation') return '';
   const parts = namedKids(callNode).filter(k => k.type === 'argument_part');
@@ -146,68 +168,114 @@ export function calleeText(callNode) {
   return strip(head).replace(/\([^()]*\)/g, '');
 }
 
+/** @param {TsNode} callNode */
 export const chainHead = callNode => calleeText(callNode).split('.')[0] || '';
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 const signatureOf = fnNode => {
+  /** @type {TsNode | null} */
   let found = null;
+  /** @param {TsNode} n */
   const walk = n => {
     if (found) return;
     if (n.type === 'function_signature') { found = n; return; }
-    for (let i = 0; i < n.namedChildCount; i++) walk(n.namedChild(i));
+    for (let i = 0; i < n.namedChildCount; i++) {
+      const child = n.namedChild(i);
+      if (child) walk(child);
+    }
   };
   walk(fnNode);
   return found;
 };
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 const paramListOf = fnNode => {
+  /** @type {TsNode | null} */
   let found = null;
+  /** @param {TsNode} n */
   const walk = n => {
     if (found) return;
     if (n.type === 'formal_parameter_list') { found = n; return; }
     if (n.type === 'function_body' || n.type === 'function_expression_body') return;
-    for (let i = 0; i < n.namedChildCount; i++) walk(n.namedChild(i));
+    for (let i = 0; i < n.namedChildCount; i++) {
+      const child = n.namedChild(i);
+      if (child) walk(child);
+    }
   };
   walk(fnNode);
   return found;
 };
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function bodyOf(fnNode) {
   for (const k of namedKids(fnNode))
     if (k.type === 'function_body' || k.type === 'function_expression_body')
       return isBlock(k.namedChild(0)) ? k.namedChild(0) : k;
-  return isBlock(fnNode.namedChild(fnNode.namedChildCount - 1))
-    ? fnNode.namedChild(fnNode.namedChildCount - 1) : fnNode;
+  const last = fnNode.namedChild(fnNode.namedChildCount - 1);
+  return isBlock(last) ? last : fnNode;
 }
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function firstParam(fnNode) {
   const list = paramListOf(fnNode);
   if (!list) return null;
+  /** @type {TsNode | null} */
   let found = null;
+  /** @param {TsNode} n */
   const walk = n => {
     if (found) return;
     if (n.type === 'identifier') { found = n; return; }
-    for (let i = 0; i < n.namedChildCount; i++) walk(n.namedChild(i));
+    for (let i = 0; i < n.namedChildCount; i++) {
+      const child = n.namedChild(i);
+      if (child) walk(child);
+    }
   };
   walk(list);
   return found;
 }
 
 /** A parameter's TYPE is a `type_identifier`, so only plain identifiers are names. */
+/**
+ * @param {TsNode} fnNode
+ * @returns {Set<string>}
+ */
 export function parameterNames(fnNode) {
+  /** @type {Set<string>} */
   const out = new Set();
   const list = paramListOf(fnNode);
   if (!list) return out;
+  /** @param {TsNode} n */
   const walk = n => {
     if (n.type === 'identifier') out.add(n.text);
-    for (let i = 0; i < n.namedChildCount; i++) walk(n.namedChild(i));
+    for (let i = 0; i < n.namedChildCount; i++) {
+      const child = n.namedChild(i);
+      if (child) walk(child);
+    }
   };
   walk(list);
   return out;
 }
 
+/** @param {TsNode} param */
 export const bindingText = param => normaliseText(param.text);
 
 /** `(y) => y * 2` and `int n() => 1;` both answer without a return statement. */
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function expressionBody(fnNode) {
   for (const k of namedKids(fnNode)) {
     if (k.type !== 'function_body' && k.type !== 'function_expression_body') continue;
@@ -217,6 +285,10 @@ export function expressionBody(fnNode) {
   return null;
 }
 
+/**
+ * @param {TsNode} node
+ * @returns {string}
+ */
 export function functionNameOf(node) {
   const sig = signatureOf(node);
   const own = sig ? sig.childForFieldName('name') : null;
@@ -228,7 +300,9 @@ export function functionNameOf(node) {
     if (id) return id.text;
   }
   // A callback takes the name of the call it was handed to, as in JavaScript.
-  for (let n = p, hops = 0; n && hops < 4; n = n.parent, hops++)
+  /** @type {TsNode | null} */
+  let n = p;
+  for (let hops = 0; n && hops < 4; n = n.parent, hops++)
     if (n.type === 'method_invocation') return calleeText(n) + '()';
   return '<anonymous>';
 }
@@ -239,12 +313,19 @@ export function functionNameOf(node) {
  * `try { a(); } on X { b(); } catch (e) { c(); }` — the guarded part is the
  * leading block, and both handlers stand over it.
  */
+/**
+ * @param {TsNode} tryNode
+ * @param {TsNode} fallback
+ */
 function guardedRange(tryNode, fallback) {
   const kids = namedKids(tryNode);
   const first = kids.findIndex(k => k.type === 'catch_clause' || k.type === 'type_identifier');
   const guarded = first === -1 ? kids.filter(k => k.type !== 'finally_clause') : kids.slice(0, first);
   if (!guarded.length) return { from: fallback.startIndex, to: fallback.startIndex };
-  return { from: guarded[0].startIndex, to: guarded[guarded.length - 1].endIndex };
+  const start = guarded[0];
+  const end = guarded[guarded.length - 1];
+  if (!start || !end) return { from: fallback.startIndex, to: fallback.startIndex };
+  return { from: start.startIndex, to: end.endIndex };
 }
 
 /**
@@ -257,6 +338,9 @@ function guardedRange(tryNode, fallback) {
  * The third is why this cannot key on a node type. It is a real handler, it
  * swallows in exactly the way rule 1 exists to report, and it has no binding —
  * so it can never use the error it caught.
+ */
+/**
+ * @param {TsNode} node
  */
 export function catchSiteOf(node) {
   const parent = node.parent;
@@ -287,8 +371,10 @@ export function catchSiteOf(node) {
 }
 
 /** Dart awaits futures rather than chaining them, so there is no `.catch()` shape. */
-export const promiseCatchOf = () => null;
-export const isFailureOnlyCallback = () => false;
+/** @param {TsNode} _node */
+export const promiseCatchOf = (_node) => null;
+/** @param {TsNode} _fnNode */
+export const isFailureOnlyCallback = (_fnNode) => false;
 
 // ------------------------------------------------------------------- values
 //
@@ -296,6 +382,7 @@ export const isFailureOnlyCallback = () => false;
 // nothing, 43 return bare, and 14 answer with a value: `false` 4, `const []` 4,
 // `''` 3, `null` 3. `const []` is a spelling of its own and needs its own row —
 // it is the same empty list, written the way Dart writes a constant one.
+/** @param {TsNode} node */
 export const valueKey = node => normaliseText(node.text).replace(/<[^>]*>/g, '');
 
 export const AMBIGUOUS_LITERALS = new Map([
@@ -316,6 +403,7 @@ export const UNWRAP_TYPES = new Set([
 ]);
 
 /** Every Dart wrapper puts the value it wraps first. */
+/** @param {TsNode} node */
 export const unwrapChild = node => node.namedChild(0);
 
 /** Dart has map literals, but a map is not an outcome the way an object key is. */

@@ -8,6 +8,11 @@
 import { t } from '../src/lang.mjs';
 import { languagesJoined } from '../src/languages.mjs';
 
+/**
+ * @param {Record<string, { arg: string, descKey: string, options: string | null }>} COMMANDS
+ * @param {number} [code]
+ * @returns {never}
+ */
 export function help(COMMANDS, code = 0) {
   const w = code === 0 ? console.log : console.error;
 
@@ -76,6 +81,11 @@ export function help(COMMANDS, code = 0) {
 }
 
 /** The `rules` screen: what the four are, and which of them needs neighbours. */
+/**
+ * @param {string[]} RULE_IDS
+ * @param {Record<string, boolean>} needsPopulation
+ * @returns {never}
+ */
 export function rules(RULE_IDS, needsPopulation) {
   console.log(t('rulesTitle'));
   console.log('');

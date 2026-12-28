@@ -24,19 +24,26 @@ import { exitCodeFor } from './summary.mjs';
 import { score } from './rank.mjs';
 import { loadConfig } from './config.mjs';
 import { extensionsShort } from './languages.mjs';
+import { errorCode, errorMessage, errorWithCode } from './errors.mjs';
 
 import { RULES, RULE_IDS } from './rules/index.mjs';
+
+/** @typedef {import('./types.mjs').Finding} Finding */
+/** @typedef {import('./types.mjs').ScanResult} ScanResult */
+/** @typedef {import('./types.mjs').SkippedSite} SkippedSite */
+/** @typedef {import('./types.mjs').FileBuckets} FileBuckets */
 
 const argv = process.argv.slice(2);
 const ROOT = firstPositional(argv);
 const flag = makeFlag(argv);
-const TOP = Math.max(1, +flag('top', 15) || 15);
-const MINPOP = Math.max(2, +flag('minpop', 3) || 3);
+const TOP = Math.max(1, Number(flag('top', 15)) || 15);
+const MINPOP = Math.max(2, Number(flag('minpop', 3)) || 3);
 const VERBOSE = hasFlag(argv, 'verbose');
 const QUIET = hasFlag(argv, 'quiet');
 const FAIL_ON_STATE = hasFlag(argv, 'fail-on-state');
-const FORMAT = String(valueOf(argv, 'format', 'text')).toLowerCase();
-const SARIF_FILE = valueOf(argv, 'sarif');
+const FORMAT = String(valueOf(argv, 'format', 'text') ?? 'text').toLowerCase();
+const SARIF_RAW = valueOf(argv, 'sarif');
+const SARIF_FILE = typeof SARIF_RAW === 'string' ? SARIF_RAW : null;
 if (hasFlag(argv, 'sarif') && !SARIF_FILE) {
   console.error(t('sarifNeedsPath'));
   process.exit(2);
@@ -46,17 +53,25 @@ if (FORMAT !== 'text' && FORMAT !== 'json' && FORMAT !== 'sarif' && FORMAT !== '
   process.exit(2);
 }
 
+/**
+ * @param {string | undefined} file
+ * @returns {string}
+ */
 function workspacePath(file) {
-  const abs = path.isAbsolute(file || '')
-    ? file
-    : path.resolve(ROOT || process.cwd(), file || '');
+  const name = file || '';
+  const abs = path.isAbsolute(name)
+    ? name
+    : path.resolve(ROOT || process.cwd(), name);
   const rel = path.relative(process.cwd(), abs);
-  return (rel || file || '').split(path.sep).join('/');
+  return (rel || name).split(path.sep).join('/');
 }
 
+/**
+ * @param {Finding[] | undefined} findings
+ */
 function findingsToAnnotations(findings) {
   return (findings || []).map((f) => {
-    const meta = SARIF_RULES[f.rule];
+    const meta = SARIF_RULES[/** @type {keyof typeof SARIF_RULES} */ (f.rule)];
     return {
       rule: f.rule,
       ruleId: meta ? meta.id : 'looks-clean/' + f.rule,
@@ -68,21 +83,23 @@ function findingsToAnnotations(findings) {
   });
 }
 
+/**
+ * @param {unknown} doc
+ * @returns {boolean}
+ */
 function writeSarifFile(doc) {
   if (!SARIF_FILE || !doc) return true;
   const target = path.resolve(SARIF_FILE);
   try {
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-      const e = new Error('cannot write over a directory');
-      e.code = 'EISDIR';
-      throw e;
+      throw errorWithCode('cannot write over a directory', 'EISDIR');
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, JSON.stringify(doc, null, 2) + '\n', 'utf8');
     return true;
   } catch (err) {
-    console.error(t('sarifWriteFailed', SARIF_FILE, err && err.code ? err.code : (err && err.message ? err.message : String(err))));
-    if (err && err.code === 'EISDIR') console.error(t('sarifWriteHintDir'));
+    console.error(t('sarifWriteFailed', SARIF_FILE, errorCode(err) || errorMessage(err)));
+    if (errorCode(err) === 'EISDIR') console.error(t('sarifWriteHintDir'));
     // Same rule as writeSnapshot: after the parser is loaded, process.exit can
     // abort on Windows and replace a clean 2 with a crash code.
     process.exitCode = 2;
@@ -90,6 +107,11 @@ function writeSarifFile(doc) {
   }
 }
 
+/**
+ * @param {Finding[]} findings
+ * @param {number} exitCode
+ * @param {string | null | undefined} notification
+ */
 function buildScanSarif(findings, exitCode, notification) {
   return buildSarif(findings, {
     root: ROOT,
@@ -100,6 +122,12 @@ function buildScanSarif(findings, exitCode, notification) {
   });
 }
 
+/**
+ * @param {ScanResult} snap
+ * @param {number} exitCode
+ * @param {string | null | undefined} notification
+ * @returns {boolean}
+ */
 function emitStructured(snap, exitCode, notification) {
   // prepare() may already have set 2 after a failed --json write. The SARIF
   // invocation has to carry the same status the process will return.
@@ -138,7 +166,7 @@ function emitStructured(snap, exitCode, notification) {
   return false;
 }
 
-const LAYER = String(flag('layer', 'file'));
+const LAYER = String(flag('layer', 'file') ?? 'file');
 if (LAYER !== 'file' && LAYER !== 'dir' && LAYER !== 'root') {
   console.error(t('unknownLayer', LAYER));
   process.exit(2);
@@ -148,7 +176,7 @@ const only = valueOf(argv, 'rule');
 let selected = RULES;
 if (only) {
   const wanted = String(only).split(',').map(s => s.trim());
-  const bad = wanted.filter(w => !RULE_IDS.includes(w));
+  const bad = wanted.filter(w => !RULE_IDS.includes(/** @type {typeof RULE_IDS[number]} */ (w)));
   if (bad.length) {
     console.error(t('unknownRule', bad.join(', '), RULE_IDS.join(', ')));
     process.exit(2);
@@ -159,7 +187,7 @@ if (only) {
 const cfg = loadConfig(argv, ROOT);
 
 // ------------------------------------------------------------------ read
-const files = collectFiles(ROOT, cfg);
+const files = collectFiles(/** @type {string} */ (ROOT), cfg);
 {
   const missing = noSourcesIn(files.script.length + files.html.length, extensionsShort(), ROOT);
   if (missing) {
@@ -203,18 +231,21 @@ const files = collectFiles(ROOT, cfg);
       findings: [],
     };
     const out = valueOf(argv, 'json');
-    if (out) writeSnapshot(out, emptySnap);
+    if (typeof out === 'string') writeSnapshot(out, emptySnap);
     emitStructured(emptySnap, 2, t('summaryUnreachableFatal').trim());
     process.exit(2);
   }
 }
 
-const ir = await readProject(files, ROOT, { includeGenerated: hasFlag(argv, 'include-generated') });
+const ir = await readProject(files, /** @type {string} */ (ROOT), { includeGenerated: hasFlag(argv, 'include-generated') });
 
 // ------------------------------------------------------------------ rules
 const ctx = { minpop: MINPOP, layerMode: LAYER, root: ROOT };
+/** @type {Finding[]} */
 const findings = [];
+/** @type {SkippedSite[]} */
 const skipped = [];
+/** @type {Map<string, number>} */
 const perRule = new Map();
 
 for (const rule of selected) {
@@ -240,7 +271,7 @@ findings.sort((a, b) =>
   score(b.meta, b.rule) - score(a.meta, a.rule) ||
   a.file.localeCompare(b.file) ||
   (a.line || 0) - (b.line || 0) ||
-  ruleOrder.get(a.rule) - ruleOrder.get(b.rule) ||
+  (ruleOrder.get(a.rule) ?? 0) - (ruleOrder.get(b.rule) ?? 0) ||
   a.anchor.localeCompare(b.anchor));
 skipped.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
 
@@ -269,7 +300,9 @@ const w = prepare(argv, {
 
 // ------------------------------------------------------------------ sarif / structured formats
 {
-  const exitCode = exitCodeFor(w.snap.summary, {
+  const summary = w.snap.summary;
+  if (!summary) throw new Error('scan summary missing');
+  const exitCode = exitCodeFor(summary, {
     newActionable: w.newCount,
     failOnState: FAIL_ON_STATE,
   });
@@ -281,9 +314,11 @@ const w = prepare(argv, {
 if (FORMAT === 'text' && QUIET) {
   for (const f of w.toShow)
     console.log(f.file + ':' + f.line + '  ' + f.rule + '  ' + f.label);
-  console.log(t('summaryLine', w.snap.summary.actionable, w.snap.summary.explained,
-    w.snap.summary.notApplicable, w.snap.summary.unreachable));
-  resultExit(exitCodeFor(w.snap.summary, {
+  const quietSummary = w.snap.summary;
+  if (!quietSummary) throw new Error('scan summary missing');
+  console.log(t('summaryLine', quietSummary.actionable, quietSummary.explained,
+    quietSummary.notApplicable, quietSummary.unreachable));
+  resultExit(exitCodeFor(quietSummary, {
     newActionable: w.newCount,
     failOnState: FAIL_ON_STATE,
   }));
@@ -358,7 +393,9 @@ console.log('');
 // The first to arrive wins, because toShow is already in the order the reader
 // should read. The rules it absorbs are named beside it rather than dropped —
 // losing them would silently remove a true statement about the line.
+/** @type {Array<Finding & { alsoBreaks: string[] }>} */
 const entries = [];
+/** @type {Map<string, Finding & { alsoBreaks: string[] }>} */
 const bySite = new Map();
 for (const f of w.toShow) {
   const key = f.file + ':' + f.line;
@@ -396,19 +433,21 @@ for (const u of files.unreadableDirs || [])
 // tell "three findings" from "nothing to read"; a CI job gets an exit code,
 // and without this the two arrive identical.
 console.log('');
-console.log(t('summaryLine', w.snap.summary.actionable, w.snap.summary.explained,
-  w.snap.summary.notApplicable, w.snap.summary.unreachable));
+const humanSummary = w.snap.summary;
+if (!humanSummary) throw new Error('scan summary missing');
+console.log(t('summaryLine', humanSummary.actionable, humanSummary.explained,
+  humanSummary.notApplicable, humanSummary.unreachable));
 // THE COUNT IS ALWAYS IN THE LINE ABOVE, at every exit code. This sentence
 // only says what the count MEANS for the code being returned, and it has to
 // tell the two apart: a run that answered nothing while something was
 // unreadable is undermined, and a run that answered is not.
-if (w.snap.summary.unreachable > 0) {
-  console.log(w.snap.summary.actionable === 0
+if (humanSummary.unreachable > 0) {
+  console.log(humanSummary.actionable === 0
     ? t('summaryUnreachableFatal')
-    : t('summaryUnreachablePartial', w.snap.summary.unreachable));
+    : t('summaryUnreachablePartial', humanSummary.unreachable));
 }
 
-resultExit(exitCodeFor(w.snap.summary, {
+resultExit(exitCodeFor(humanSummary, {
   newActionable: w.newCount,
   failOnState: FAIL_ON_STATE,
 }));
@@ -417,8 +456,13 @@ reportNonUtf8(ir.rel);
 }
 
 // ------------------------------------------------------------------ printing
+/**
+ * @param {Finding & { alsoBreaks?: string[] }} f
+ * @param {number} n
+ */
 function print(f, n) {
   const d = f.detail || {};
+  const meta = f.meta;
   console.log('## [' + n + '] ' + f.rule + '   ' + f.file + ':' + f.line);
   console.log('');
   console.log('     ' + f.label);
@@ -428,13 +472,13 @@ function print(f, n) {
   console.log(t('secDeviation'));
   if (f.rule === 'swallowed') {
     if (d.alone) console.log(t('r1Alone'));
-    else console.log(t('r1Neighbours', f.meta.safe, f.meta.peers, d.layerText));
+    else console.log(t('r1Neighbours', meta?.safe, meta?.peers, d.layerText));
   } else if (f.rule === 'default-on-error') {
-    console.log(t('r2Neighbours', f.meta.safe, f.meta.peers, f.meta.family, d.layerText));
+    console.log(t('r2Neighbours', meta?.safe, meta?.peers, meta?.family, d.layerText));
   } else if (f.rule === 'no-timeout') {
-    console.log(t('r3Neighbours', f.meta.safe, f.meta.peers, f.meta.family, d.layerText));
+    console.log(t('r3Neighbours', meta?.safe, meta?.peers, meta?.family, d.layerText));
   } else if (f.rule === 'same-answer') {
-    console.log(t('r4Neighbours', f.meta.safe, f.meta.peers, d.layerText));
+    console.log(t('r4Neighbours', meta?.safe, meta?.peers, d.layerText));
     console.log(t('r4Where', d.failureLine, d.emptyLine));
   }
   for (const nb of d.neighbours || [])

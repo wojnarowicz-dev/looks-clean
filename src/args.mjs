@@ -10,23 +10,36 @@
 // NO IMPORTS, on purpose: `lang.mjs` needs this module to read `--lang`, so
 // anything imported here would risk a cycle.
 
-/** The classic `flag(name, default)` reader over a given argv. */
+/**
+ * @param {string[]} argv
+ * @returns {(name: string, def?: string | number | boolean | null) => string | number | boolean | null | true}
+ */
 export function makeFlag(argv) {
   return (name, def) => {
     const i = argv.indexOf('--' + name);
-    if (i < 0) return def;
+    if (i < 0) return def ?? null;
     const v = argv[i + 1];
     return v === undefined || v.startsWith('--') ? true : v;
   };
 }
 
-/** All values of a repeatable flag. Collecting stops at the next `--flag`. */
+/**
+ * @param {string[]} argv
+ * @param {string} name
+ * @returns {string[]}
+ */
 export function flagAll(argv, name) {
+  /** @type {string[]} */
   const out = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--' + name) {
       let j = i + 1;
-      while (j < argv.length && !argv[j].startsWith('--')) out.push(argv[j++]);
+      while (j < argv.length) {
+        const token = argv[j];
+        if (token === undefined || token.startsWith('--')) break;
+        out.push(token);
+        j++;
+      }
     }
   }
   return out;
@@ -37,6 +50,12 @@ export function flagAll(argv, name) {
  * Unlike `flag`, a valueless flag does NOT become `true` here — this is the
  * reader for `--config`, `--lang` and `--json`, where `true` would be a path.
  */
+/**
+ * @param {string[]} argv
+ * @param {string} name
+ * @param {string | number | null} [fallback]
+ * @returns {string | number | null}
+ */
 export function valueOf(argv, name, fallback = null) {
   const i = argv.indexOf('--' + name);
   if (i < 0) return fallback;
@@ -44,12 +63,19 @@ export function valueOf(argv, name, fallback = null) {
   return v && !v.startsWith('--') ? v : fallback;
 }
 
-/** True for `--flag` tokens and the short `-q` alias of `--quiet`. */
+/**
+ * @param {unknown} token
+ * @returns {boolean}
+ */
 export function isFlagToken(token) {
   return token === '-q' || (typeof token === 'string' && token.startsWith('--'));
 }
 
-/** Presence of a valueless switch, e.g. `--all` or `-q`. */
+/**
+ * @param {string[]} argv
+ * @param {string} name
+ * @returns {boolean}
+ */
 export function hasFlag(argv, name) {
   if (argv.includes('--' + name)) return true;
   return name === 'quiet' && argv.includes('-q');
@@ -67,9 +93,15 @@ export const VALUE_FLAGS = new Set([
 ]);
 
 /** The first positional argument: the first token that is neither a flag nor a flag's value. */
+/**
+ * @param {string[]} argv
+ * @param {Set<string>} [valueFlags]
+ * @returns {string | undefined}
+ */
 export function firstPositional(argv, valueFlags = VALUE_FLAGS) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === undefined) continue;
     if (isFlagToken(a)) {
       if (a.startsWith('--') && valueFlags.has(a.slice(2))) i++;
       continue;

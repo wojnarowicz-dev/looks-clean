@@ -20,6 +20,8 @@
 // one grammar. No rule ever sees a node type.
 import { normaliseText } from '../values.mjs';
 
+/** @typedef {import('../types.mjs').TsNode} TsNode */
+
 export const name = 'js';
 
 export const FUNCTION_TYPES = new Set([
@@ -81,18 +83,22 @@ export const LITERAL_TYPES = new Set([
  * measured so far. That is a separate decision with its own measurement; this
  * hook exists because Dart cannot answer the question by node type at all.
  */
+/** @param {TsNode} node */
 export const isHandlerBody = node =>
   node.type === 'statement_block' && !!node.parent && node.parent.type === 'catch_clause';
 
 export const BLOCK_TYPE = 'statement_block';
 
 /** Where the condition of an `if` is kept. Dart keeps it by position instead. */
+/** @param {TsNode} node */
 export const conditionOf = node => node.childForFieldName('condition');
 
 /** How this language spells "hand the failure on". Dart spells it as an expression. */
 export const RETHROW_TYPES = new Set(['throw_statement']);
+/** @param {TsNode | null | undefined} node */
 export const isBlock = node => !!node && node.type === 'statement_block';
 
+/** @param {TsNode} node */
 export const isCall = node => node.type === 'call_expression';
 
 // ------------------------------------------------------------------- values
@@ -129,9 +135,11 @@ export const CONSTRUCTION_TYPES = new Set(['array', 'new_expression']);
 /** See values.mjs: matching the tail would make `logger.error(...)` a tagged answer. */
 export const OUTCOME_TAIL = false;
 
+/** @param {TsNode} node */
 export const valueKey = node => normaliseText(node.text);
 
 /** Every JavaScript wrapper puts the value it wraps first. */
+/** @param {TsNode} node */
 export const unwrapChild = node => node.namedChild(0);
 
 // ------------------------------------------------------------- preconditions
@@ -146,15 +154,25 @@ export const unwrapChild = node => node.namedChild(0);
 // local or on a method of `this` is a statement about what the function found.
 
 /** The names this function binds as parameters. */
+/**
+ * @param {TsNode} fnNode
+ * @returns {Set<string>}
+ */
 export function parameterNames(fnNode) {
   const out = new Set();
   const p = fnNode.childForFieldName('parameters') || fnNode.childForFieldName('parameter');
   if (!p) return out;
   if (p.type === 'identifier') { out.add(p.text); return out; }
+  /**
+   * @param {TsNode} node
+   */
   const walk = node => {
     if (node.type === 'identifier' || node.type === 'shorthand_property_identifier_pattern')
       out.add(node.text);
-    for (let i = 0; i < node.namedChildCount; i++) walk(node.namedChild(i));
+    for (let i = 0; i < node.namedChildCount; i++) {
+      const child = node.namedChild(i);
+      if (child) walk(child);
+    }
   };
   walk(p);
   return out;
@@ -179,6 +197,10 @@ export const ABSENCE_TESTS = [
 ];
 
 /** `sb.from('x').select('y')` -> `sb.from.select`, with the arguments dropped. */
+/**
+ * @param {TsNode} callNode
+ * @returns {string}
+ */
 export function calleeText(callNode) {
   const f = callNode.childForFieldName('function');
   if (!f) return '';
@@ -186,7 +208,12 @@ export function calleeText(callNode) {
 }
 
 /** The head of a call chain: `sb.from('x').select('y')` -> `sb`. */
+/**
+ * @param {TsNode} callNode
+ * @returns {string}
+ */
 export function chainHead(callNode) {
+  /** @type {TsNode | null} */
   let n = callNode;
   for (let i = 0; n && i < 40; i++) {
     if (n.type === 'call_expression') { n = n.childForFieldName('function'); continue; }
@@ -198,10 +225,18 @@ export function chainHead(callNode) {
   return n ? n.text : '';
 }
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function bodyOf(fnNode) {
   return fnNode.childForFieldName('body') || fnNode.namedChild(fnNode.namedChildCount - 1);
 }
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function firstParam(fnNode) {
   const p = fnNode.childForFieldName('parameter') || fnNode.childForFieldName('parameters');
   if (!p) return null;
@@ -210,11 +245,16 @@ export function firstParam(fnNode) {
 }
 
 /** The text of an error binding. Strips a TypeScript type annotation. */
+/** @param {TsNode} param */
 export const bindingText = param => normaliseText(param.text).replace(/:.*$/, '');
 
 /**
  * An expression-bodied arrow (`() => []`) returns without a return statement.
  * @returns the expression, or null when the function has a real block.
+ */
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
  */
 export function expressionBody(fnNode) {
   if (fnNode.type !== 'arrow_function') return null;
@@ -228,6 +268,10 @@ export function expressionBody(fnNode) {
  * An anonymous callback takes the name of what it was passed to, so
  * `.catch(function () { ... })` is reported as `catch callback of sb.rpc`
  * rather than as `<anonymous>` — which is not an identity anybody can look up.
+ */
+/**
+ * @param {TsNode} node
+ * @returns {string}
  */
 export function functionNameOf(node) {
   const own = node.childForFieldName ? node.childForFieldName('name') : null;
@@ -258,6 +302,9 @@ export function functionNameOf(node) {
  * `guardedFrom`/`guardedTo` bound the source the handler stands over, so the
  * read it is handling can be found without re-walking the tree.
  */
+/**
+ * @param {TsNode} node
+ */
 export function catchSiteOf(node) {
   if (node.type !== 'catch_clause') return null;
   const body = node.childForFieldName('body') || node.namedChild(node.namedChildCount - 1);
@@ -273,6 +320,9 @@ export function catchSiteOf(node) {
 }
 
 /** `.catch(callback)`, or null. Not every language has a counterpart to promises. */
+/**
+ * @param {TsNode} node
+ */
 export function promiseCatchOf(node) {
   if (node.type !== 'call_expression') return null;
   const f = node.childForFieldName('function');
@@ -295,6 +345,10 @@ export function promiseCatchOf(node) {
 /**
  * A function with no normal path at all: everything a `.catch()` callback
  * returns is an answer to a failure.
+ */
+/**
+ * @param {TsNode} fnNode
+ * @returns {boolean}
  */
 export function isFailureOnlyCallback(fnNode) {
   const p = fnNode.parent;

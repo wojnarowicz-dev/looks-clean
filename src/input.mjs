@@ -12,49 +12,63 @@
 // needs one of its own.
 import fs from 'node:fs';
 import { t } from './lang.mjs';
+import { errorCode, hasErrorCode } from './errors.mjs';
 
 const USAGE_ERROR_CODE = 2;
 
+/**
+ * @param {string} message
+ * @param {string} [hint]
+ * @returns {never}
+ */
 function fail(message, hint) {
   console.error(message);
   if (hint) console.error(hint);
   process.exit(USAGE_ERROR_CODE);
 }
 
-/** The path must exist and be a directory we can list. */
+/**
+ * @param {string | undefined} pathArg
+ * @param {string} label
+ * @returns {string}
+ */
 export function requireDirectory(pathArg, label) {
   if (!pathArg) fail(t('inputMissingArg', label));
   let st;
   try {
     st = fs.statSync(pathArg);
   } catch (e) {
-    if (e.code === 'ENOENT') fail(t('inputNoSuchPath', pathArg), t('inputHintPath'));
-    fail(t('inputUnreadable', pathArg, e.code), t('inputHintPath'));
+    if (hasErrorCode(e, 'ENOENT')) fail(t('inputNoSuchPath', pathArg), t('inputHintPath'));
+    fail(t('inputUnreadable', pathArg, errorCode(e)), t('inputHintPath'));
   }
   if (!st.isDirectory()) fail(t('inputNotDir', pathArg), t('inputHintDir'));
   try {
     fs.readdirSync(pathArg);
   } catch (e) {
-    fail(t('inputUnreadable', pathArg, e.code), t('inputHintPath'));
+    fail(t('inputUnreadable', pathArg, errorCode(e)), t('inputHintPath'));
   }
   return pathArg;
 }
 
-/** The path must exist, be a regular file, and be readable. */
+/**
+ * @param {string | undefined} pathArg
+ * @param {string} label
+ * @returns {string}
+ */
 export function requireFile(pathArg, label) {
   if (!pathArg) fail(t('inputMissingArg', label));
   let st;
   try {
     st = fs.statSync(pathArg);
   } catch (e) {
-    if (e.code === 'ENOENT') fail(t('inputNoSuchPath', pathArg), t('inputHintPath'));
-    fail(t('inputUnreadable', pathArg, e.code), t('inputHintPath'));
+    if (hasErrorCode(e, 'ENOENT')) fail(t('inputNoSuchPath', pathArg), t('inputHintPath'));
+    fail(t('inputUnreadable', pathArg, errorCode(e)), t('inputHintPath'));
   }
   if (!st.isFile()) fail(t('inputNotFile', pathArg), t('inputHintFile'));
   try {
     fs.accessSync(pathArg, fs.constants.R_OK);
   } catch (e) {
-    fail(t('inputUnreadable', pathArg, e.code), t('inputHintPath'));
+    fail(t('inputUnreadable', pathArg, errorCode(e)), t('inputHintPath'));
   }
   return pathArg;
 }
@@ -77,10 +91,15 @@ export function requireFile(pathArg, label) {
 // moving line numbers and therefore fingerprints. The strict decoder below only
 // ANSWERS THE QUESTION "was this valid UTF-8"; it never supplies the text.
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+/** @type {string[]} */
 const notUtf8 = [];
+/** @type {Array<{ file: string, code: string }>} */
 const unreadable = [];
 
-/** Reads a source file, and remembers if it was not valid UTF-8. */
+/**
+ * @param {string} file
+ * @returns {string}
+ */
 export function readSource(file) {
   const buf = fs.readFileSync(file);
   try {
@@ -98,19 +117,27 @@ export function readSource(file) {
  * population it belonged to, and a smaller population produces fewer findings —
  * which looks exactly like cleaner code.
  */
+/**
+ * @param {string} file
+ * @returns {string | null}
+ */
 export function tryReadSource(file) {
   try {
     return readSource(file);
   } catch (e) {
-    unreadable.push({ file, code: e.code || e.message });
+    unreadable.push({ file, code: errorCode(e) });
     return null;
   }
 }
 
+/** @returns {string[]} */
 export function nonUtf8Files() { return notUtf8.slice(); }
+/** @returns {Array<{ file: string, code: string }>} */
 export function unreadableFiles() { return unreadable.slice(); }
 
-/** One sentence at the end of a run, or nothing at all. */
+/**
+ * @param {(p: string) => string} [rel]
+ */
 export function reportNonUtf8(rel = (p => p)) {
   if (notUtf8.length === 0) return;
   const shown = notUtf8.slice(0, 5).map(rel);
@@ -120,6 +147,9 @@ export function reportNonUtf8(rel = (p => p)) {
 }
 
 /** The same for files that could not be opened at all. */
+/**
+ * @param {(p: string) => string} [rel]
+ */
 export function reportUnreadable(rel = (p => p)) {
   if (unreadable.length === 0) return;
   console.log('');

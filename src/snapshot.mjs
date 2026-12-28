@@ -20,9 +20,21 @@ import crypto from 'node:crypto';
 import { t } from './lang.mjs';
 import { summaryOf } from './summary.mjs';
 import { valueOf, hasFlag } from './args.mjs';
+import { errorCode, errorMessage, parseJson, isRecord, errorWithCode } from './errors.mjs';
+
+/** @typedef {import('./types.mjs').Finding} Finding */
+/** @typedef {import('./types.mjs').ScanResult} ScanResult */
+/** @typedef {import('./types.mjs').ScanCounts} ScanCounts */
+/** @typedef {import('./types.mjs').LoadedConfig} LoadedConfig */
+/** @typedef {import('./types.mjs').SnapshotDiff} SnapshotDiff */
+/** @typedef {import('./types.mjs').PreparedRun} PreparedRun */
 
 export const SNAPSHOT_VERSION = 1;
 
+/**
+ * @param {{ detector?: string, rule?: string, file?: string, anchor?: string }} f
+ * @returns {string}
+ */
 export function fingerprint(f) {
   const key = [f.detector, f.rule, f.file, f.anchor].join(String.fromCharCode(0));
   return crypto.createHash('sha1').update(key).digest('hex').slice(0, 12);
@@ -31,11 +43,18 @@ export function fingerprint(f) {
 // The snapshot path is not a threshold. If it stayed in `args`, every run
 // written to a different file would look like a run with different settings and
 // the diff would warn about it on EVERY comparison.
+/**
+ * @param {string[] | undefined} args
+ * @returns {string[]}
+ */
 function stripSnapshotFlags(args) {
+  /** @type {string[]} */
   const out = [];
-  for (let i = 0; i < (args || []).length; i++) {
-    if (args[i] === '--json' || args[i] === '--sarif' || args[i] === '--format') { i++; continue; }
-    out.push(args[i]);
+  const list = args || [];
+  for (let i = 0; i < list.length; i++) {
+    const token = list[i];
+    if (token === '--json' || token === '--sarif' || token === '--format') { i++; continue; }
+    if (token !== undefined) out.push(token);
   }
   return out;
 }
@@ -46,7 +65,12 @@ function stripSnapshotFlags(args) {
 // a perfect identifier — inserting a new matching site BEFORE an existing one
 // shifts the numbering and shows up as NEW + GONE — but line numbers shift on
 // every edit, and these do not.
+/**
+ * @param {{ detector: string, root: string | undefined, args: string[], counts: ScanCounts, findings: Finding[], cfg?: LoadedConfig | null }} payload
+ * @returns {ScanResult}
+ */
 export function buildSnapshot({ detector, root, args, counts, findings, cfg }) {
+  /** @type {Map<string, number>} */
   const seen = new Map();
   let withIds = findings.map(f => {
     const base = { detector, ...f };
@@ -65,7 +89,9 @@ export function buildSnapshot({ detector, root, args, counts, findings, cfg }) {
   // that swallows AND returns []. Muting by `id` would need two entries for one
   // decision, which is a sign the wrong thing is being muted: the decision is
   // about the SITE, not the rule.
+  /** @type {Map<string, number>} */
   const unitSeen = new Map();
+  /** @type {Map<string, string>} */
   const unitIds = new Map();
   for (const f of withIds) {
     const ukey = [detector, f.file, (f.meta && f.meta.unit) || f.anchor].join('|');
@@ -117,6 +143,11 @@ export function buildSnapshot({ detector, root, args, counts, findings, cfg }) {
 // or the whole new one, never a prefix of either. Rename is only atomic within
 // one directory, so the temporary file is a sibling, never in the system temp
 // folder.
+/**
+ * @param {string} file
+ * @param {ScanResult} snap
+ * @returns {string | null}
+ */
 export function writeSnapshot(file, snap) {
   const target = path.resolve(file);
   const dir = path.dirname(target);
@@ -126,9 +157,7 @@ export function writeSnapshot(file, snap) {
     // Checked before writing anything: renaming ONTO a directory fails with a
     // platform-dependent code, and the hint below has to stay accurate.
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-      const e = new Error('cannot write over a directory');
-      e.code = 'EISDIR';
-      throw e;
+      throw errorWithCode('cannot write over a directory', 'EISDIR');
     }
     fs.writeFileSync(tmp, JSON.stringify(snap, null, 2) + '\n');
     fs.renameSync(tmp, target);
@@ -136,8 +165,8 @@ export function writeSnapshot(file, snap) {
     // looks-clean: ok — the failure that matters is reported two lines below; a leftover temp file is not a second one
     try { fs.rmSync(tmp, { force: true }); } catch { /* nothing else to do */ }
     console.error('');
-    console.error(t('snapshotWriteFailed', file, e.code || e.message));
-    if (e.code === 'EISDIR') console.error(t('snapshotWriteHintDir'));
+    console.error(t('snapshotWriteFailed', file, errorCode(e)));
+    if (errorCode(e) === 'EISDIR') console.error(t('snapshotWriteHintDir'));
     // NOT process.exit(2). By this point the tree-sitter wasm module is loaded
     // and holds async handles; exiting from under them aborts the process on
     // Windows and replaces a clean exit 2 with a crash code. Setting the exit
@@ -148,29 +177,48 @@ export function writeSnapshot(file, snap) {
   return file;
 }
 
+/**
+ * @param {string} file
+ * @returns {ScanResult}
+ */
 export function readSnapshot(file) {
-  const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (s.version !== SNAPSHOT_VERSION)
-    throw new Error(t('snapshotBadVersion', s.version, SNAPSHOT_VERSION));
-  return s;
+  const parsed = parseJson(fs.readFileSync(file, 'utf8'));
+  if (!isRecord(parsed)) throw new Error(t('snapshotBadVersion', parsed, SNAPSHOT_VERSION));
+  if (parsed.version !== SNAPSHOT_VERSION)
+    throw new Error(t('snapshotBadVersion', parsed.version, SNAPSHOT_VERSION));
+  return /** @type {ScanResult} */ (parsed);
 }
 
 // What counts as a CHANGE at the same fingerprint: the strength of the evidence
 // or the state. A shifted line number alone is not a change.
 const CHANGED_FIELDS = ['kind', 'peers', 'guarded', 'odd', 'conf', 'value'];
 
+/**
+ * @param {ScanResult | null | undefined} oldSnap
+ * @param {ScanResult} newSnap
+ * @returns {SnapshotDiff}
+ */
 export function diffSnapshots(oldSnap, newSnap) {
   const before = new Map((oldSnap ? oldSnap.findings : []).map(f => [f.id, f]));
   const after = new Map(newSnap.findings.map(f => [f.id, f]));
 
-  const added = [], gone = [], changed = [], unchanged = [];
+  /** @type {Finding[]} */
+  const added = [];
+  /** @type {Finding[]} */
+  const gone = [];
+  /** @type {Finding[]} */
+  const changed = [];
+  /** @type {Finding[]} */
+  const unchanged = [];
   for (const [id, f] of after) {
     const b = before.get(id);
     if (!b) { added.push(f); continue; }
+    /** @type {string[]} */
     const changes = [];
     for (const k of CHANGED_FIELDS) {
-      const ov = b.meta ? b.meta[k] : undefined;
-      const nv = f.meta ? f.meta[k] : undefined;
+      const key = /** @type {keyof import('./types.mjs').FindingMeta} */ (k);
+      const ov = b.meta ? b.meta[key] : undefined;
+      const nv = f.meta ? f.meta[key] : undefined;
       if (ov !== undefined || nv !== undefined) {
         const os = Array.isArray(ov) ? ov.length : ov;
         const ns = Array.isArray(nv) ? nv.length : nv;
@@ -185,6 +233,12 @@ export function diffSnapshots(oldSnap, newSnap) {
   return { added, gone, changed, unchanged };
 }
 
+/**
+ * @param {ScanResult} oldSnap
+ * @param {ScanResult} newSnap
+ * @param {{ showUnchanged?: boolean }} [opts]
+ * @returns {SnapshotDiff}
+ */
 export function printDiff(oldSnap, newSnap, { showUnchanged = false } = {}) {
   const d = diffSnapshots(oldSnap, newSnap);
 
@@ -199,7 +253,13 @@ export function printDiff(oldSnap, newSnap, { showUnchanged = false } = {}) {
   // say the timestamp is unknown. Refusing the whole comparison would be the
   // opposite mistake, and printing a silent dash would be this tool's own
   // subject: an unreadable value looking like an absent one.
+  /** @type {string[]} */
   const unreadable = [];
+  /**
+   * @param {ScanResult | null | undefined} s
+   * @param {string} which
+   * @returns {string}
+   */
   const when = (s, which) => {
     if (!s) return '—';
     const d2 = new Date(s.createdAt);
@@ -222,6 +282,7 @@ export function printDiff(oldSnap, newSnap, { showUnchanged = false } = {}) {
   console.log(t('diffCounts', d.added.length, d.gone.length, d.changed.length, d.unchanged.length));
   console.log('');
 
+  /** @param {Finding} f */
   const line = f => '   ' + f.file + (f.line ? ':' + f.line : '') + '   [' + f.rule + ']  ' + f.label;
 
   if (d.added.length) {
@@ -239,7 +300,7 @@ export function printDiff(oldSnap, newSnap, { showUnchanged = false } = {}) {
     console.log(t('diffSecChanged'));
     for (const f of d.changed) {
       console.log(line(f));
-      console.log('      ' + f.changes.join(', '));
+      console.log('      ' + (f.changes ?? []).join(', '));
     }
     console.log('');
   }
@@ -258,6 +319,9 @@ export function printDiff(oldSnap, newSnap, { showUnchanged = false } = {}) {
 // "1 if there are new findings, else 0", and that assignment ran after a failed
 // --json write had already set 2 — the run reported the problem and then exited
 // 1, which reads as an ordinary result. 2 wins once it is set.
+/**
+ * @param {number} code
+ */
 export function resultExit(code) {
   if (process.exitCode === 2) return;
   process.exitCode = code;
@@ -272,20 +336,27 @@ export function resultExit(code) {
  * already exists, we show only what is NEW relative to it. `--all` restores the
  * full list.
  */
+/**
+ * @param {string[]} argv
+ * @param {{ detector: string, root: string | undefined, args: string[], counts: ScanCounts, findings: Finding[], cfg?: LoadedConfig | null }} payload
+ * @returns {PreparedRun}
+ */
 export function prepare(argv, payload) {
   const cfg = payload.cfg;
-  const file = valueOf(argv, 'json');
+  const jsonPath = valueOf(argv, 'json');
+  const file = typeof jsonPath === 'string' ? jsonPath : null;
   const showAll = hasFlag(argv, 'all');
 
   const snap = buildSnapshot(payload);
 
   // comment mutes — applied after building, because only here is the line known
+  /** @type {Finding[]} */
   const mutedByCommentList = [];
   if (cfg && cfg.mutedByComment) {
     snap.findings = snap.findings.filter(f => {
       let abs = null;
       try {
-        abs = path.resolve(payload.root, f.file);
+        abs = path.resolve(payload.root ?? process.cwd(), f.file);
         if (!fs.existsSync(abs)) abs = fs.existsSync(f.file) ? f.file : null;
         // looks-clean: ok — this fails towards showing the finding, never towards hiding it: no path, no mute
       } catch { abs = null; }
@@ -307,7 +378,7 @@ export function prepare(argv, payload) {
     } catch (e) {
       previous = null;
       console.error('');
-      console.error(t('snapshotUnreadable', file, e.code || e.message));
+      console.error(t('snapshotUnreadable', file, errorCode(e) || errorMessage(e)));
       console.error(t('snapshotUnreadableHint'));
     }
   }
@@ -342,6 +413,9 @@ export function prepare(argv, payload) {
 }
 
 /** One header about mutes and the diff. */
+/**
+ * @param {PreparedRun} w
+ */
 export function diffHeader(w) {
   if (w.mutedByCommentList.length) {
     console.log(t('mutedByComment', w.mutedByCommentList.length));

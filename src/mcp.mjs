@@ -6,9 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { RULE_IDS, NEEDS_POPULATION } from './rules/index.mjs';
+import { errorMessage, isRecord, parseJson } from './errors.mjs';
 
 const require = createRequire(import.meta.url);
-const PKG = require('../package.json');
+const PKG = /** @type {{ name: string, version: string }} */ (require('../package.json'));
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, '..', 'bin', 'looks-clean.mjs');
 const PROTOCOL_VERSION = '2024-11-05';
@@ -56,6 +57,10 @@ export const TOOLS = [
   },
 ];
 
+/**
+ * @param {unknown} name
+ * @param {Record<string, unknown>} [args]
+ */
 function handleToolCall(name, args = {}) {
   if (name === 'looks_clean_rules') {
     const rules = RULE_IDS.map((id) => ({ id, needsPopulation: Boolean(NEEDS_POPULATION[id]) }));
@@ -121,11 +126,14 @@ function handleToolCall(name, args = {}) {
   };
 }
 
+/**
+ * @param {unknown} msg
+ */
 export function handleMessage(msg) {
-  if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' || !msg.method) {
+  if (!isRecord(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' || !msg.method) {
     return {
       jsonrpc: '2.0',
-      id: msg && typeof msg === 'object' && !Array.isArray(msg) && msg.id !== undefined ? msg.id : null,
+      id: isRecord(msg) && msg.id !== undefined ? msg.id : null,
       error: { code: -32600, message: 'Invalid Request' },
     };
   }
@@ -158,13 +166,13 @@ export function handleMessage(msg) {
   }
 
   if (method === 'tools/call') {
-    const toolName = params && params.name;
-    const toolArgs = (params && params.arguments) || {};
+    const toolName = isRecord(params) ? params.name : undefined;
+    const toolArgs = isRecord(params) && isRecord(params.arguments) ? params.arguments : {};
     try {
       const result = handleToolCall(toolName, toolArgs);
       return { jsonrpc: '2.0', id, result };
     } catch (err) {
-      return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: err && err.message ? err.message : String(err) }] } };
+      return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: errorMessage(err) }] } };
     }
   }
 
@@ -176,6 +184,10 @@ export function handleMessage(msg) {
   };
 }
 
+/**
+ * @param {NodeJS.ReadableStream} [input]
+ * @param {NodeJS.WritableStream} [output]
+ */
 export function startMcpServer(input = process.stdin, output = process.stdout) {
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   rl.on('line', (line) => {
@@ -183,9 +195,9 @@ export function startMcpServer(input = process.stdin, output = process.stdout) {
     if (!trimmed) return;
     let parsed;
     try {
-      parsed = JSON.parse(trimmed);
+      parsed = parseJson(trimmed);
     } catch (err) {
-      process.stderr.write('[looks-clean mcp] parse error: ' + err.message + '\n');
+      process.stderr.write('[looks-clean mcp] parse error: ' + errorMessage(err) + '\n');
       output.write(JSON.stringify({
         jsonrpc: '2.0',
         id: null,
@@ -199,7 +211,7 @@ export function startMcpServer(input = process.stdin, output = process.stdout) {
     }
   });
   rl.on('error', (err) => {
-    process.stderr.write('[looks-clean mcp] stream error: ' + err.message + '\n');
+    process.stderr.write('[looks-clean mcp] stream error: ' + errorMessage(err) + '\n');
   });
   return rl;
 }

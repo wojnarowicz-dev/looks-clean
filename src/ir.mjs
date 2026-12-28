@@ -15,6 +15,18 @@
 import { classify, normaliseText, unwrap } from './values.mjs';
 import { familyOf, timeoutMarker } from './reads.mjs';
 
+/** @typedef {import('./types.mjs').TsNode} TsNode */
+/** @typedef {import('./types.mjs').TsTree} TsTree */
+/** @typedef {import('./types.mjs').Syntax} Syntax */
+/** @typedef {import('./types.mjs').FunctionSite} FunctionSite */
+/** @typedef {import('./types.mjs').HandlerSite} HandlerSite */
+/** @typedef {import('./types.mjs').ReadSite} ReadSite */
+/** @typedef {import('./types.mjs').ReturnSite} ReturnSite */
+/** @typedef {import('./types.mjs').HandlerEffects} HandlerEffects */
+/** @typedef {import('./types.mjs').HandlerAnswer} HandlerAnswer */
+/** @typedef {import('./types.mjs').HandlerKind} HandlerKind */
+/** @typedef {import('./types.mjs').AnalyseResult} AnalyseResult */
+
 // WHICH NODE IS WHAT — this lived here and has moved to src/syntax/.
 // This module asks the questions ("is this a call", "what does this clause
 // handle"); one language's vocabulary answers them. While the answers were
@@ -27,11 +39,21 @@ const TRACE_TAIL = /^(log|warn|error|info|debug|trace|logError|logWarn|report|re
 const TRACE_SETTER = /^set[A-Z]?\w*(Error|Err|Failed|Failure|Problem|Warning|Status|Message)/;
 const ERROR_NAME = /(^|_|\b)(err|error|exception|failure|failed)|((Err|Error|Exception|Failure)$)/i;
 
+/**
+ * @param {TsNode} node
+ * @param {number} off
+ * @returns {number}
+ */
 const rowOf = (node, off) => node.startPosition.row + 1 + off;
 
 /** Strips the parentheses an `if` condition carries in both grammars. */
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function unparenthesise(text) {
   let t = text;
+  /** @param {string} s */
   const balanced = s => {
     let d = 0;
     for (const c of s) { if (c === '(') d++; else if (c === ')') d--; if (d < 0) return false; }
@@ -41,13 +63,26 @@ function unparenthesise(text) {
   return t;
 }
 
+/**
+ * @param {TsNode} node
+ * @param {(n: TsNode) => void} fn
+ */
 function walk(node, fn) {
   fn(node);
-  for (let i = 0; i < node.childCount; i++) walk(node.child(i), fn);
+  for (let i = 0; i < node.childCount; i++) {
+    const child = node.child(i);
+    if (child) walk(child, fn);
+  }
 }
 
 /** The nearest enclosing statement, so a read can be judged with its context. */
+/**
+ * @param {TsNode} node
+ * @param {Syntax} syn
+ * @returns {TsNode}
+ */
 function enclosingStatement(node, syn) {
+  /** @type {TsNode | null} */
   let n = node;
   while (n && !syn.STATEMENT_TYPES.has(n.type)) n = n.parent;
   return n || node;
@@ -69,12 +104,20 @@ const PATTERN_TYPES = new Set(['array_pattern', 'object_pattern', 'rest_pattern'
 const PATTERN_DEFAULT_TYPES = new Set(['assignment_pattern', 'object_assignment_pattern']);
 
 /** `result?.error` and `result.error` are the same read. */
+/**
+ * @param {TsNode | null | undefined} node
+ * @returns {string | null}
+ */
 function memberAccessPath(node) {
   if (!node || !MEMBER_ACCESS_TYPES.has(node.type)) return null;
   return normaliseText(node.text).replace(/\?\./g, '.');
 }
 
 /** The property half of `result.error`, not a binding named `error`. */
+/**
+ * @param {TsNode} node
+ * @returns {boolean}
+ */
 function isMemberPropertyName(node) {
   const p = node.parent;
   if (!p) return false;
@@ -94,6 +137,11 @@ function isMemberPropertyName(node) {
   return false;
 }
 
+/**
+ * @param {TsNode | null | undefined} outer
+ * @param {TsNode | null | undefined} inner
+ * @returns {boolean}
+ */
 function containsNode(outer, inner) {
   return !!(outer && inner &&
     inner.startIndex >= outer.startIndex && inner.endIndex <= outer.endIndex);
@@ -105,8 +153,13 @@ function containsNode(outer, inner) {
  * spell the same identifier a use would, and counting them hid swallowers.
  * A default value is a read: `function f(x = error)` uses the failure.
  */
+/**
+ * @param {TsNode} node
+ * @returns {boolean}
+ */
 function isNonReadBindingSite(node) {
   if (node.type === 'property_identifier') return true;
+  /** @type {TsNode} */
   let n = node;
   while (n.parent) {
     const p = n.parent;
@@ -165,6 +218,11 @@ function isNonReadBindingSite(node) {
 }
 
 /** True when `stmt` names `name` as its own identifier, not as a substring. */
+/**
+ * @param {string} stmt
+ * @param {string} name
+ * @returns {boolean}
+ */
 function sourceMentionsName(stmt, name) {
   if (!name) return false;
   const hay = stmt.replace(/\?\./g, '.');
@@ -181,6 +239,10 @@ const ERROR_IDENT = '(?:[\\w$]+\\.)*(?:err|error|exception|failure|failed)';
  * `if (!error.ok)`, `if (!error?.ok)`, `if (!error['ok'])`,
  * `if (!(error == null))`, and `if (!res.ok)` are failure tests and are not
  * this shape.
+ */
+/**
+ * @param {TsNode | null | undefined} cond
+ * @returns {boolean}
  */
 function conditionDropsError(cond) {
   if (!cond) return false;
@@ -205,6 +267,10 @@ function conditionDropsError(cond) {
   return false;
 }
 
+/**
+ * @param {unknown} callee
+ * @returns {string}
+ */
 function responseCallee(callee) {
   let text = String(callee || '').replace(/\?\./g, '.').replace(/!/g, '');
   let prev;
@@ -215,20 +281,30 @@ function responseCallee(callee) {
   return text;
 }
 
+/**
+ * @param {unknown} callee
+ * @returns {boolean}
+ */
 function isHttpResponseCall(callee) {
   const text = responseCallee(callee);
-  const tail = text.split('.').pop();
+  const tail = text.split('.').pop() ?? '';
   if (/^(redirect|redirectTo)$/i.test(tail)) return true;
   if (!/^(json|send|sendStatus)$/i.test(tail)) return false;
   if (/^(Response|NextResponse)\.json$/i.test(text)) return true;
   return /(?:^|\.)(?:res|response|reply|ctx)(?:\.[A-Za-z_$][\w$]*)*\.(?:json|send|sendStatus)$/i.test(text);
 }
 
+/**
+ * @param {TsNode | null | undefined} root
+ * @param {Syntax} syn
+ * @param {(n: TsNode) => void} fn
+ */
 function walkHandlerBody(root, syn, fn) {
   if (!root) return;
   fn(root);
   for (let i = 0; i < root.childCount; i++) {
     const ch = root.child(i);
+    if (!ch) continue;
     if (syn.FUNCTION_TYPES.has(ch.type)) continue;
     if (ch.type === 'catch_clause' || syn.isHandlerBody(ch)) continue;
     walkHandlerBody(ch, syn, fn);
@@ -240,6 +316,11 @@ function walkHandlerBody(root, syn, fn) {
  * has handled the failure even when it never names the error binding.
  * Nested functions and nested handlers do not count: a return inside a
  * callback is not the outer branch answering the failure.
+ */
+/**
+ * @param {TsNode | null | undefined} body
+ * @param {Syntax} syn
+ * @returns {boolean}
  */
 function errorBranchSignalsFailure(body, syn) {
   if (!body) return false;
@@ -253,14 +334,20 @@ function errorBranchSignalsFailure(body, syn) {
 }
 
 /** The names an `if` condition tests for failure, or null when it tests nothing of the sort. */
+/**
+ * @param {TsNode | null | undefined} cond
+ * @param {Syntax} syn
+ * @returns {string[] | null}
+ */
 function errorNamesInCondition(cond, syn) {
   if (!cond) return null;
+  /** @type {string[]} */
   const names = [];
   let sawNegatedOk = false;
   walk(cond, n => {
     const path = memberAccessPath(n);
     if (path) {
-      const prop = path.split('.').pop();
+      const prop = path.split('.').pop() ?? '';
       if (ERROR_NAME.test(prop)) names.push(path);
       return;
     }
@@ -288,19 +375,32 @@ function errorNamesInCondition(cond, syn) {
  * read through the wrong vocabulary parses, answers "no" to every question and
  * contributes nothing, which is indistinguishable from a file with nothing in it.
  */
+/**
+ * @param {TsTree} tree
+ * @param {string} file
+ * @param {number} off
+ * @param {Syntax} syn
+ * @returns {AnalyseResult}
+ */
 export function analyse(tree, file, off = 0, syn) {
   if (!syn) throw new Error('analyse: no node vocabulary for ' + file);
   const root = tree.rootNode;
+  /** @type {FunctionSite[]} */
   const functions = [];
+  /** @type {HandlerSite[]} */
   const handlers = [];
+  /** @type {ReadSite[]} */
   const reads = [];
+  /** @type {Map<number, FunctionSite>} */
   const byNode = new Map();          // function node id -> record
 
   // ------------------------------------------------------------ functions
   let nextId = 0;
+  /** @type {FunctionSite[]} */
   const fnStack = [];
-  const enclosingFn = () => (fnStack.length ? fnStack[fnStack.length - 1] : null);
+  const enclosingFn = () => (fnStack.length ? fnStack[fnStack.length - 1] ?? null : null);
 
+  /** @param {TsNode} node */
   const descend = (node) => {
     let pushed = false;
     if (syn.FUNCTION_TYPES.has(node.type)) {
@@ -313,10 +413,10 @@ export function analyse(tree, file, off = 0, syn) {
         endLine: node.endPosition.row + 1 + off,
         startIndex: node.startIndex,
         endIndex: node.endIndex,
-        parent: enclosingFn() ? enclosingFn().id : null,
+        parent: enclosingFn()?.id ?? null,
         lang: syn.name,
         node,
-        returns: [],
+        returns: /** @type {ReturnSite[]} */ ([]),
       };
       functions.push(rec);
       byNode.set(node.id, rec);
@@ -326,11 +426,15 @@ export function analyse(tree, file, off = 0, syn) {
 
     collectSite(node);
 
-    for (let i = 0; i < node.childCount; i++) descend(node.child(i));
+    for (let i = 0; i < node.childCount; i++) {
+      const child = node.child(i);
+      if (child) descend(child);
+    }
     if (pushed) fnStack.pop();
   };
 
   // ------------------------------------------------------------ one node
+  /** @param {TsNode} node */
   function collectSite(node) {
     const fn = enclosingFn();
 
@@ -397,6 +501,10 @@ export function analyse(tree, file, off = 0, syn) {
   }
 
   // ------------------------------------------------------------ handlers
+  /**
+   * @param {{ kind: HandlerKind, node: TsNode, body?: TsNode | null, param?: TsNode | null, fn: FunctionSite | null, guardedFrom?: number | null, guardedTo?: number | null, opNode?: TsNode | null, errorNames?: string[], condition?: TsNode | null }} spec
+   * @returns {HandlerSite}
+   */
   function makeHandler({ kind, node, body, param, fn, guardedFrom, guardedTo, opNode, errorNames, condition }) {
     const binding = param ? syn.bindingText(param) : null;
     const bindings = binding ? [binding] : (errorNames || []).filter(n => n !== '<not ok>');
@@ -419,8 +527,8 @@ export function analyse(tree, file, off = 0, syn) {
       answer: handlerAnswer(body, off),
       startIndex: node.startIndex,
       endIndex: node.endIndex,
-      guardedFrom,
-      guardedTo,
+      guardedFrom: guardedFrom ?? null,
+      guardedTo: guardedTo ?? null,
       opText: opNode ? normaliseText(opNode.text).slice(0, 120) : null,
       snippet: snippetOf(body || node),
       family: null,       // filled in below, once every read is known
@@ -444,7 +552,13 @@ export function analyse(tree, file, off = 0, syn) {
    * the variable was not named `error`; and it would have passed any handler
    * that logged and then returned the ambiguous value anyway.
    */
+  /**
+   * @param {TsNode | null | undefined} body
+   * @param {string[]} bindings
+   * @returns {HandlerEffects}
+   */
   function handlerEffects(body, bindings) {
+    /** @type {HandlerEffects} */
     const e = {
       usesBinding: false, logs: false, rethrows: false,
       assignsErrorTarget: false, handlesFailure: false, statements: 0, empty: true,
@@ -461,7 +575,7 @@ export function analyse(tree, file, off = 0, syn) {
       if (syn.RETHROW_TYPES.has(n.type)) e.rethrows = true;
       if (syn.isCall(n)) {
         const c = syn.calleeText(n);
-        const tail = c.split('.').pop();
+        const tail = c.split('.').pop() ?? '';
         if (TRACE_HEAD.test(c) || TRACE_TAIL.test(tail) || TRACE_SETTER.test(tail) ||
           syn.TRACE_NAMES.has(tail)) e.logs = true;
         if (/^(Promise\.reject|reject)$/.test(c)) e.rethrows = true;
@@ -484,11 +598,17 @@ export function analyse(tree, file, off = 0, syn) {
     'enhanced_for_statement',
   ]);
 
+  /**
+   * @param {TsNode | null | undefined} root
+   * @param {Set<string> | null} skipTypes
+   * @param {(n: TsNode) => void} fn
+   */
   function walkOwn(root, skipTypes, fn) {
     if (!root) return;
     fn(root);
     for (let i = 0; i < root.childCount; i++) {
       const ch = root.child(i);
+      if (!ch) continue;
       if (syn.FUNCTION_TYPES.has(ch.type)) continue;
       // Nested handlers own their own fallbacks. A return, assignment, or
       // continue inside a nested catch is not the outer catch's action.
@@ -500,6 +620,10 @@ export function analyse(tree, file, off = 0, syn) {
     }
   }
 
+  /**
+   * @param {TsNode | null | undefined} catchNode
+   * @returns {TsNode | null}
+   */
   function tryBodyOf(catchNode) {
     const tryStmt = catchNode && catchNode.parent;
     if (!tryStmt) return null;
@@ -507,6 +631,7 @@ export function analyse(tree, file, off = 0, syn) {
     if (byField) return byField;
     for (let i = 0; i < tryStmt.namedChildCount; i++) {
       const ch = tryStmt.namedChild(i);
+      if (!ch) continue;
       if (ch.id === catchNode.id) break;
       if (syn.isBlock(ch)) return ch;
     }
@@ -518,6 +643,11 @@ export function analyse(tree, file, off = 0, syn) {
    *   1. returns a value (not a bare `return;`),
    *   2. assigns to a target also assigned inside its `try` block, or
    *   3. continues an enclosing loop.
+   */
+  /**
+   * @param {TsNode} catchNode
+   * @param {TsNode | null | undefined} body
+   * @returns {boolean}
    */
   function hasExplicitCatchFallback(catchNode, body) {
     if (!body) return false;
@@ -540,6 +670,7 @@ export function analyse(tree, file, off = 0, syn) {
 
     const tryBody = tryBodyOf(catchNode);
     if (!tryBody) return false;
+    /** @type {Set<string>} */
     const tryTargets = new Set();
     walkOwn(tryBody, null, n => {
       if (n.type === 'assignment_expression') {
@@ -563,19 +694,27 @@ export function analyse(tree, file, off = 0, syn) {
   }
 
   /** What the handler hands back: the value, and whether it names its own outcome. */
+  /**
+   * @param {TsNode | null | undefined} body
+   * @param {number} offset
+   * @returns {HandlerAnswer | null}
+   */
   function handlerAnswer(body, offset) {
     if (!body) return null;
     if (!syn.isBlock(body)) {
       const c = classify(body, syn);
-      return { ...c, line: rowOf(body, offset), text: normaliseText(unwrap(body, syn).text).slice(0, 80) };
+      const unwrapped = unwrap(body, syn);
+      return { ...c, line: rowOf(body, offset), text: normaliseText(unwrapped ? unwrapped.text : body.text).slice(0, 80) };
     }
+    /** @type {HandlerAnswer | null} */
     let found = null;
     walk(body, n => {
       if (found) return;
       if (n.type === 'return_statement') {
         const v = n.namedChildCount ? n.namedChild(0) : null;
         const c = classify(v, syn);
-        found = { ...c, line: rowOf(n, offset), text: v ? normaliseText(unwrap(v, syn).text).slice(0, 80) : 'undefined' };
+        const unwrapped = v ? unwrap(v, syn) : null;
+        found = { ...c, line: rowOf(n, offset), text: unwrapped ? normaliseText(unwrapped.text).slice(0, 80) : 'undefined' };
       }
     });
     if (found) return found;
@@ -599,6 +738,10 @@ export function analyse(tree, file, off = 0, syn) {
     return found;
   }
 
+  /**
+   * @param {TsNode} node
+   * @returns {string}
+   */
   function snippetOf(node) {
     return String(node.text).replace(/\s+/g, ' ').trim().slice(0, 100);
   }
@@ -629,12 +772,20 @@ export function analyse(tree, file, off = 0, syn) {
    * does the work. `if (resumePath == null)` on a local read out of a config is
    * a statement about what this function found, and stays an empty path.
    */
+  /**
+   * @param {TsNode} node
+   * @param {FunctionSite | null} fn
+   * @returns {boolean}
+   */
   function isPrecondition(node, fn) {
     if (!fn) return false;
     if (fn.params === undefined) fn.params = syn.parameterNames(fn.node);
-    if (!fn.params.size) return false;
+    const params = fn.params;
+    if (!params || !params.size) return false;
 
+    /** @type {TsNode | null} */
     let n = node.parent;
+    /** @type {TsNode | null} */
     let cond = null;
     while (n && n !== fn.node) {
       if (n.type === 'if_statement') {
@@ -651,7 +802,7 @@ export function analyse(tree, file, off = 0, syn) {
     let onlyParams = true;
     walk(cond, x => {
       if (!onlyParams || !syn.IDENT_TYPES.has(x.type)) return;
-      if (!fn.params.has(x.text) && !syn.PRECONDITION_NAMES.has(x.text)) onlyParams = false;
+      if (!params.has(x.text) && !syn.PRECONDITION_NAMES.has(x.text)) onlyParams = false;
     });
     if (!onlyParams) return false;
 
@@ -659,6 +810,12 @@ export function analyse(tree, file, off = 0, syn) {
       .every(operand => syn.ABSENCE_TESTS.some(([, re]) => re.test(operand)));
   }
 
+  /**
+   * @param {TsNode} node
+   * @param {TsNode | null} value
+   * @param {FunctionSite} fn
+   * @returns {ReturnSite}
+   */
   function makeReturn(node, value, fn) {
     const c = classify(value, syn);
     return {
@@ -668,8 +825,8 @@ export function analyse(tree, file, off = 0, syn) {
       kind: c.kind,
       value: c.value,
       potential: potentialEmpty(value),
-      literal: !!value && syn.LITERAL_TYPES.has(unwrap(value, syn).type),
-      text: value ? normaliseText(unwrap(value, syn).text).slice(0, 80) : 'undefined',
+      literal: !!value && syn.LITERAL_TYPES.has(unwrap(value, syn)?.type ?? ''),
+      text: value ? normaliseText(unwrap(value, syn)?.text ?? value.text).slice(0, 80) : 'undefined',
     };
   }
 
@@ -681,8 +838,14 @@ export function analyse(tree, file, off = 0, syn) {
    * write-sounding method names would be the same mistake as a table of read
    * families fitted to one application.
    */
+  /**
+   * @param {TsNode} callNode
+   * @param {TsNode} stmt
+   * @returns {boolean}
+   */
   function valueDiscarded(callNode, stmt) {
     if (stmt.type !== syn.EXPRESSION_STATEMENT_TYPE) return false;
+    /** @type {TsNode | null} */
     let e = stmt.namedChildCount ? stmt.namedChild(0) : null;
     while (e && syn.STATEMENT_WRAPPER_TYPES.has(e.type) && e.namedChildCount) e = e.namedChild(0);
     // THE WHOLE CHAIN IS THE OPERATION. `supabase.from(t).update(v).eq(i, x);`
@@ -694,7 +857,13 @@ export function analyse(tree, file, off = 0, syn) {
     return callNode.startIndex >= e.startIndex && callNode.endIndex <= e.endIndex;
   }
 
+  /**
+   * @param {TsNode} node
+   * @param {FunctionSite | null} fn
+   * @returns {'failure' | 'normal'}
+   */
   function pathOf(node, fn) {
+    /** @type {TsNode | null} */
     let n = node.parent;
     const stop = fn ? fn.node : root;
     while (n && n !== stop) {
@@ -717,14 +886,19 @@ export function analyse(tree, file, off = 0, syn) {
     return 'normal';
   }
 
+  /**
+   * @param {TsNode | null | undefined} value
+   * @returns {string | null}
+   */
   function potentialEmpty(value) {
     if (!value) return 'undefined';
     const n = unwrap(value, syn);
+    if (!n) return null;
     const c = classify(n, syn);
     if (c.kind === 'ambiguous') return c.value;
     if (n.type === 'binary_expression') {
       const op = n.childForFieldName('operator');
-      const opText = op ? op.text : (n.child(1) ? n.child(1).text : '');
+      const opText = op ? op.text : (n.child(1)?.text ?? '');
       if (opText === '??' || opText === '||') {
         const right = n.childForFieldName('right');
         return right ? potentialEmpty(right) : null;
@@ -802,17 +976,26 @@ export function analyse(tree, file, off = 0, syn) {
   // Containment is STRICT, because Java writes two catch clauses over one try
   // and neither of them shields the other.
   const shields = handlers.filter(x => x.guardedFrom !== null && x.guardedTo !== null);
+  /**
+   * @param {HandlerSite} h
+   * @param {ReadSite} r
+   */
   const shielded = (h, r) => shields.some(s =>
     s !== h &&
+    s.guardedFrom !== null && s.guardedTo !== null &&
+    h.guardedFrom !== null && h.guardedTo !== null &&
     s.guardedFrom >= h.guardedFrom && s.guardedTo <= h.guardedTo &&
     (s.guardedFrom > h.guardedFrom || s.guardedTo < h.guardedTo) &&
     r.startIndex >= s.guardedFrom && r.endIndex <= s.guardedTo);
 
   for (const h of handlers) {
+    /** @type {ReadSite[]} */
     let candidates = [];
     if (h.guardedFrom !== null && h.guardedTo !== null) {
+      const from = h.guardedFrom;
+      const to = h.guardedTo;
       candidates = reads.filter(r =>
-        r.startIndex >= h.guardedFrom && r.endIndex <= h.guardedTo && !shielded(h, r));
+        r.startIndex >= from && r.endIndex <= to && !shielded(h, r));
     } else if (h.kind === 'error-branch' && h.fn) {
       // The error name was destructured out of a read a few lines above. Find
       // the read whose own statement introduced it.
@@ -826,18 +1009,26 @@ export function analyse(tree, file, off = 0, syn) {
           // introduced `result`, not the property spelling `result.error`.
           // The root must be a whole identifier: `results` is not `result`,
           // and an empty root from a path that starts with `.` matches nothing.
-          const rootName = nm.includes('.') ? nm.split('.')[0] : '';
+          const rootName = nm.includes('.') ? (nm.split('.')[0] ?? '') : '';
           return sourceMentionsName(stmt, rootName);
         }));
       candidates = candidates.slice(-1);
     }
     if (candidates.length) {
-      h.family = candidates[candidates.length - 1].family;
-      h.opLabel = candidates[candidates.length - 1].callee;
-      h.opDiscarded = candidates[candidates.length - 1].discarded === true;
+      const last = candidates[candidates.length - 1];
+      if (last) {
+        h.family = last.family;
+        h.opLabel = last.callee;
+        h.opDiscarded = last.discarded === true;
+      }
     }
   }
 
+  /**
+   * @param {number} a
+   * @param {number} b
+   * @returns {string}
+   */
   function sourceBetween(a, b) {
     return root.text.slice(a - root.startIndex, b - root.startIndex);
   }

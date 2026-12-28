@@ -22,11 +22,18 @@
 // arithmetic ties, one explicit weight settles it — see RULE_WEIGHT.
 import { t } from './lang.mjs';
 
+/** @typedef {import('./types.mjs').Finding} Finding */
+/** @typedef {import('./types.mjs').FindingMeta} FindingMeta */
+/** @typedef {import('./types.mjs').ScanResult} ScanResult */
+
 // The floor for a finding that rests on no population. Not zero: zero would
 // make every such finding score 0 and lose the ordering among them entirely,
 // which is a different kind of "all the same" from the one this tool hunts.
 const NO_POPULATION_FLOOR = 0.1;
 
+/**
+ * @param {FindingMeta | null | undefined} [meta]
+ */
 export function components(meta = {}) {
   const m = meta || {};
   const odd = Number(m.odd ?? 1) || 1;
@@ -60,9 +67,14 @@ export function components(meta = {}) {
 // it take the banner anyway is that instruction quietly lost.
 const RULE_WEIGHT = { swallowed: 0.5 };
 
+/**
+ * @param {FindingMeta | null | undefined} meta
+ * @param {string} rule
+ * @returns {number}
+ */
 export function score(meta, rule) {
   const c = components(meta);
-  const w = RULE_WEIGHT[rule] ?? 1;
+  const w = RULE_WEIGHT[/** @type {keyof typeof RULE_WEIGHT} */ (rule)] ?? 1;
   return Math.round(100 * c.conventionality * c.population * c.rarity * w);
 }
 
@@ -78,11 +90,20 @@ const NOT_A_FINDING = new Set(['TOO_FEW_PEERS', 'NO_SOURCES']);
 // absent, from the file+anchor pair. Merging happens WITHIN one run, so a line
 // number would be safe here — the anchor is used anyway, for symmetry with the
 // fingerprint.
+/**
+ * @param {Finding} f
+ * @param {string} detector
+ * @returns {string}
+ */
 function unitKey(f, detector) {
   return [detector, f.file, (f.meta && f.meta.unit) || f.anchor || f.line || 0].join('|');
 }
 
+/**
+ * @param {ScanResult[]} snapshots
+ */
 export function rankSnapshots(snapshots) {
+  /** @type {Map<string, Finding & { detector: string, root: string | undefined, score: number, comp: ReturnType<typeof components>, alsoBreaks: string[] }>} */
   const groups = new Map();
   for (const s of snapshots)
     for (const f of s.findings) {
@@ -102,10 +123,14 @@ export function rankSnapshots(snapshots) {
   return out;
 }
 
+/**
+ * @param {ScanResult[]} snapshots
+ * @param {{ top?: number }} [opts]
+ */
 export function printRanking(snapshots, { top = 20 } = {}) {
   const ranked = rankSnapshots(snapshots);
   const skipped = snapshots.reduce((n, s) =>
-    n + s.findings.filter(f => f.meta && NOT_A_FINDING.has(f.meta.kind)).length, 0);
+    n + s.findings.filter(f => f.meta && f.meta.kind && NOT_A_FINDING.has(f.meta.kind)).length, 0);
 
   console.log(t('rankTitle'));
   console.log(t('rankSnapshots', snapshots.length, snapshots.map(s => s.detector).join(', ')));

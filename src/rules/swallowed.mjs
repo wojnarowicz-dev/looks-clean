@@ -24,6 +24,12 @@
 import { t } from '../lang.mjs';
 import { groupPeers, layerLabel } from '../layer.mjs';
 
+/** @typedef {import('../types.mjs').HandlerSite} HandlerSite */
+/** @typedef {import('../types.mjs').IrProject} IrProject */
+/** @typedef {import('../types.mjs').RuleContext} RuleContext */
+/** @typedef {import('../types.mjs').Finding} Finding */
+/** @typedef {import('../types.mjs').SkippedSite} SkippedSite */
+
 export const id = 'swallowed';
 export const needsPopulation = false;
 
@@ -34,6 +40,7 @@ export const needsPopulation = false;
 // neighbours rule 2 quotes back to the reader as the convention. The rule is
 // "no log AND no trace in the interface"; handing the outcome to the caller is
 // that trace, and it is the better one.
+/** @param {HandlerSite} h */
 const leavesTrace = h =>
   h.effects.usesBinding || h.effects.logs || h.effects.rethrows ||
   h.effects.assignsErrorTarget || (h.answer && h.answer.kind === 'tagged') ||
@@ -42,9 +49,14 @@ const leavesTrace = h =>
 // An explicit fallback inside a catch block (returning a value, assigning the
 // same target written in try, or continuing an enclosing loop) is handled
 // separately from a silent swallow; ambiguous returns remain rule 2's business.
+/** @param {HandlerSite} h */
 const isExplicitFallback = h =>
   !leavesTrace(h) && h.kind === 'catch' && Boolean(h.effects && h.effects.explicitFallback);
 
+/**
+ * @param {IrProject} ir
+ * @param {RuleContext} ctx
+ */
 export function run(ir, ctx) {
   // Only handlers standing over something that can fail for reasons outside
   // this program, plus genuinely empty ones. A swallowed failure of the
@@ -67,7 +79,9 @@ export function run(ir, ctx) {
     hasConvention: members => members.some(leavesTrace),
   });
 
+  /** @type {Finding[]} */
   const findings = [];
+  /** @type {SkippedSite[]} */
   const skipped = [];
 
   for (const h of candidates) {

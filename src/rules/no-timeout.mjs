@@ -26,6 +26,12 @@ import path from 'node:path';
 import { t } from '../lang.mjs';
 import { groupPeers, layerLabel } from '../layer.mjs';
 
+/** @typedef {import('../types.mjs').ReadSite} ReadSite */
+/** @typedef {import('../types.mjs').IrProject} IrProject */
+/** @typedef {import('../types.mjs').RuleContext} RuleContext */
+/** @typedef {import('../types.mjs').Finding} Finding */
+/** @typedef {import('../types.mjs').SkippedSite} SkippedSite */
+
 export const id = 'no-timeout';
 export const needsPopulation = true;
 
@@ -42,6 +48,11 @@ const NON_PRODUCTION_DIR = /^(?:tests?|spec|__tests__|conformance(?:-tests)?|ben
 const NON_PRODUCTION_FILE = /\.(?:test|spec|bench)\.[^.]+$/i;
 const BENCHMARK_SCRIPT = /^(?:benchmark|bench)\.[^.]+$/i;
 
+/**
+ * @param {string} file
+ * @param {string | undefined} root
+ * @returns {boolean}
+ */
 function isNonProductionPath(file, root) {
   // Reads store `file` relative to the scan root, so a directory named
   // `conformance` is visible only when it sits below that root. Scanning the
@@ -57,11 +68,15 @@ function isNonProductionPath(file, root) {
   }
   const parts = String(file || '').replace(/\\/g, '/').split('/').filter(Boolean);
   if (!parts.length) return false;
-  const base = parts[parts.length - 1];
+  const base = parts[parts.length - 1] ?? '';
   if (parts.slice(0, -1).some(dir => NON_PRODUCTION_DIR.test(dir))) return true;
   return NON_PRODUCTION_FILE.test(base) || BENCHMARK_SCRIPT.test(base);
 }
 
+/**
+ * @param {IrProject} ir
+ * @param {RuleContext} ctx
+ */
 export function run(ir, ctx) {
   // `parse` and `storage` are excluded: JSON.parse and localStorage.getItem are
   // synchronous and cannot hang, so a "missing timeout" on them would be a
@@ -80,7 +95,9 @@ export function run(ir, ctx) {
     hasConvention: members => members.some(m => m.guard),
   });
 
+  /** @type {Finding[]} */
   const findings = [];
+  /** @type {SkippedSite[]} */
   const skipped = [];
 
   for (const r of candidates) {
@@ -114,9 +131,13 @@ export function run(ir, ctx) {
 
     // The fix names the mechanism the neighbours already use, not a mechanism
     // in general. The commonest one wins, so the advice matches the file.
+    /** @type {Map<string, number>} */
     const tally = new Map();
-    for (const g of guarded) tally.set(g.guard, (tally.get(g.guard) || 0) + 1);
-    const preferred = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+    for (const g of guarded) {
+      if (!g.guard) continue;
+      tally.set(g.guard, (tally.get(g.guard) || 0) + 1);
+    }
+    const preferred = [...tally.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? '';
 
     findings.push({
       rule: id,

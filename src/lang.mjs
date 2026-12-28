@@ -12,7 +12,7 @@
 import { valueOf } from './args.mjs';
 
 const argv = process.argv.slice(2);
-const LANG = String(valueOf(argv, 'lang', 'en')).toLowerCase() === 'pl' ? 'pl' : 'en';
+const LANG = String(valueOf(argv, 'lang', 'en') ?? 'en').toLowerCase() === 'pl' ? 'pl' : 'en';
 export const language = LANG;
 
 const S = {
@@ -354,12 +354,22 @@ const S = {
   'initWriteFailed': { en: 'Could not write {0}: {1}', pl: 'Nie udalo sie zapisac {0}: {1}' },
 };
 
+/**
+ * @param {unknown} s
+ * @param {unknown[]} args
+ * @returns {string}
+ */
 function fmt(s, args) {
   return String(s).replace(/\{(\d+)\}/g, (m, i) => (args[+i] === undefined ? m : String(args[+i])));
 }
 
+/**
+ * @param {string} key
+ * @param {...unknown} args
+ * @returns {string}
+ */
 export function t(key, ...args) {
-  const e = S[key];
+  const e = /** @type {Record<string, { en: string, pl: string }>} */ (S)[key];
   // A MISSING KEY IS SHOUTED, NOT SWALLOWED. Returning the key quietly would
   // drop a bare identifier into the middle of a sentence with nothing to say
   // why — the same shape of defect this tool reports in other people's code.

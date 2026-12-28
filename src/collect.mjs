@@ -17,6 +17,14 @@ import { parserFor, syntaxFor } from './parser.mjs';
 import { SOURCE_EXT, PAGE_EXT } from './languages.mjs';
 import { tryReadSource } from './input.mjs';
 import { analyse } from './ir.mjs';
+import { errorCode } from './errors.mjs';
+
+/** @typedef {import('./types.mjs').LoadedConfig} LoadedConfig */
+/** @typedef {import('./types.mjs').FileBuckets} FileBuckets */
+/** @typedef {import('./types.mjs').IrProject} IrProject */
+/** @typedef {import('./types.mjs').FunctionSite} FunctionSite */
+/** @typedef {import('./types.mjs').HandlerSite} HandlerSite */
+/** @typedef {import('./types.mjs').ReadSite} ReadSite */
 
 // Both matchers are built from src/languages.mjs, so a language cannot be
 // readable here and unmentioned in the sentence that lists what is read.
@@ -52,12 +60,19 @@ const NOT_READ_CAP = 500;
 // say how much was NOT read must not quietly undercount when part of it could
 // not be counted. Both a hit budget and a failed listing make the answer a floor
 // rather than a total, and the report prints ">=" for either.
+/**
+ * @param {string} dir
+ * @param {number} budget
+ * @returns {{ files: number, partial: boolean }}
+ */
 function countSourcesUnder(dir, budget) {
   let n = 0;
   let partial = false;
+  /** @type {string[]} */
   const stack = [dir];
   while (stack.length && n < budget) {
     const next = stack.pop();
+    if (next === undefined) break;
     let entries;
     try {
       entries = fs.readdirSync(next, { withFileTypes: true });
@@ -75,6 +90,12 @@ function countSourcesUnder(dir, budget) {
   return { files: n, partial: partial || n >= budget };
 }
 
+/**
+ * @param {string} dir
+ * @param {LoadedConfig} cfg
+ * @param {FileBuckets | null} [acc]
+ * @returns {FileBuckets}
+ */
 export function collectFiles(dir, cfg, acc = null) {
   if (!acc) acc = { script: [], html: [], excludedDirs: [], excludedFiles: 0, unreadableDirs: [] };
   let entries;
@@ -84,7 +105,7 @@ export function collectFiles(dir, cfg, acc = null) {
     // A directory that cannot be listed is not silently skipped: everything
     // under it drops out of every population, and a smaller population produces
     // fewer findings, which reads as cleaner code.
-    acc.unreadableDirs.push({ dir, code: e.code || e.message });
+    acc.unreadableDirs.push({ dir, code: errorCode(e) });
     return acc;
   }
   for (const e of entries) {
@@ -114,6 +135,10 @@ export function collectFiles(dir, cfg, acc = null) {
  * ones. A threshold ("warn when more was skipped than read") would be a number
  * from thin air, and the line is cheap: a reader who can see that 308 files sat
  * behind one exclusion does not need the tool to have an opinion about it.
+ */
+/**
+ * @param {FileBuckets} files
+ * @param {(p: string) => string} [rel]
  */
 export function notReadSummary(files, rel = (p => p)) {
   const dirs = files.excludedDirs || [];
@@ -146,6 +171,10 @@ export function notReadSummary(files, rel = (p => p)) {
 // A line a thousand characters long was not written by hand.
 const GENERATED_LINE = 1000;
 
+/**
+ * @param {string} src
+ * @returns {string | null}
+ */
 function looksGenerated(src) {
   if (/\/\/[#@]\s*sourceMappingURL=/.test(src)) return 'source map comment';
   let longest = 0, start = 0;
@@ -159,13 +188,21 @@ function looksGenerated(src) {
   return null;
 }
 
+/**
+ * @param {string} src
+ * @returns {string}
+ */
 function blankOutHtmlComments(src) {
   return src.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '));
 }
 
-/** The inline script blocks of a page, each with the line it starts on. */
+/**
+ * @param {string} raw
+ * @returns {Array<{ content: string, lineOffset: number }>}
+ */
 export function scriptsFromHtml(raw) {
   const src = blankOutHtmlComments(raw);
+  /** @type {Array<{ content: string, lineOffset: number }>} */
   const out = [];
   const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let m;
@@ -174,10 +211,10 @@ export function scriptsFromHtml(raw) {
     if (/\bsrc\s*=\s*["']/i.test(attrs)) continue;              // loaded from a file we read separately
     const typeMatch = attrs.match(/\btype\s*=\s*["']([^"']*)["']/i);
     if (typeMatch) {
-      const ty = typeMatch[1].toLowerCase();
+      const ty = (typeMatch[1] ?? '').toLowerCase();
       if (ty && !/javascript|module|ecmascript/.test(ty)) continue;   // ld+json and friends
     }
-    const content = m[2];
+    const content = m[2] ?? '';
     const before = src.slice(0, m.index + m[0].indexOf(content));
     out.push({ content, lineOffset: before.split('\n').length - 1 });
   }
@@ -192,10 +229,20 @@ export function scriptsFromHtml(raw) {
  * say so — otherwise a syntax error in one large file quietly shrinks the
  * evidence behind every finding in its directory.
  */
+/**
+ * @param {FileBuckets} files
+ * @param {string} root
+ * @param {{ includeGenerated?: boolean }} [opts]
+ * @returns {Promise<IrProject>}
+ */
 export async function readProject(files, root, { includeGenerated = false } = {}) {
+  /** @param {string} f */
   const rel = f => path.relative(root, f).replace(/\\/g, '/') || path.basename(f);
+  /** @type {{ functions: FunctionSite[], handlers: HandlerSite[], reads: ReadSite[] }} */
   const all = { functions: [], handlers: [], reads: [] };
+  /** @type {string[]} */
   const parseErrors = [];
+  /** @type {Array<{ file: string, why: string }>} */
   const generated = [];
   let filesRead = 0;
   let htmlBlocks = 0;
@@ -210,6 +257,7 @@ export async function readProject(files, root, { includeGenerated = false } = {}
     filesRead++;
     const parser = await parserFor(f);
     const tree = parser.parse(src);
+    if (!tree) { parseErrors.push(rel(f)); continue; }
     const ir = analyse(tree, rel(f), 0, syntaxFor(f));
     if (ir.hasParseError) parseErrors.push(rel(f));
     all.functions.push(...ir.functions);
@@ -228,6 +276,10 @@ export async function readProject(files, root, { includeGenerated = false } = {}
     for (const b of blocks) {
       htmlBlocks++;
       const tree = parser.parse(b.content);
+      if (!tree) {
+        if (!parseErrors.includes(rel(f))) parseErrors.push(rel(f));
+        continue;
+      }
       const ir = analyse(tree, rel(f), b.lineOffset, syn);
       if (ir.hasParseError && !parseErrors.includes(rel(f))) parseErrors.push(rel(f));
       all.functions.push(...ir.functions);

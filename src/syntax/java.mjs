@@ -26,6 +26,8 @@
 // was a file nothing had looked at.
 import { normaliseText } from '../values.mjs';
 
+/** @typedef {import('../types.mjs').TsNode} TsNode */
+
 export const name = 'java';
 
 export const FUNCTION_TYPES = new Set([
@@ -79,21 +81,26 @@ export const LITERAL_TYPES = new Set([
 ]);
 
 /** See the note in js.mjs: narrow on purpose, and equivalent to the existing test. */
+/** @param {TsNode} node */
 export const isHandlerBody = node =>
   node.type === 'block' && !!node.parent && node.parent.type === 'catch_clause';
 
 export const BLOCK_TYPE = 'block';
 
 /** Where the condition of an `if` is kept. Dart keeps it by position instead. */
+/** @param {TsNode} node */
 export const conditionOf = node => node.childForFieldName('condition');
 
 /** How this language spells "hand the failure on". Dart spells it as an expression. */
 export const RETHROW_TYPES = new Set(['throw_statement']);
+/** @param {TsNode | null | undefined} node */
 export const isBlock = node => !!node && node.type === 'block';
 
+/** @param {TsNode} node */
 export const isCall = node =>
   node.type === 'method_invocation' || node.type === 'object_creation_expression';
 
+/** @param {unknown} s */
 const strip = s => normaliseText(s).replace(/<[^>]*>/g, '').replace(/\([^()]*\)/g, '');
 
 // ------------------------------------------------------------------- values
@@ -105,6 +112,7 @@ const strip = s => normaliseText(s).replace(/<[^>]*>/g, '').replace(/\([^()]*\)/
 // one. Dropping `<...>` can mangle the key of a comparison written without
 // spaces (`a<b&&c>d`), which costs nothing: a mangled key matches no literal and
 // the value is classified as content, which is what it is.
+/** @param {TsNode} node */
 export const valueKey = node => normaliseText(node.text).replace(/<[^>]*>/g, '');
 
 // `Optional.empty()` is here for the same reason `null` is: it is exactly what a
@@ -146,6 +154,7 @@ export const CONSTRUCTION_TYPES = new Set([
 export const OUTCOME_TAIL = true;
 
 /** A cast names its type first and its value second; a parenthesis holds only the value. */
+/** @param {TsNode} node */
 export const unwrapChild = node =>
   node.childForFieldName('value') || node.namedChild(node.namedChildCount - 1);
 
@@ -158,21 +167,33 @@ export const unwrapChild = node =>
 // any condition mentioning a type count as a guard.
 
 /** The names this method or lambda binds as parameters. */
+/**
+ * @param {TsNode} fnNode
+ * @returns {Set<string>}
+ */
 export function parameterNames(fnNode) {
   const out = new Set();
   const p = fnNode.childForFieldName('parameters');
   if (!p) return out;
   if (p.type === 'identifier') { out.add(p.text); return out; }   // `e -> ...`
+  /**
+   * @param {TsNode} node
+   */
   const walk = node => {
     const nm = node.childForFieldName ? node.childForFieldName('name') : null;
     if (nm && nm.type === 'identifier') out.add(nm.text);
-    for (let i = 0; i < node.namedChildCount; i++) walk(node.namedChild(i));
+    for (let i = 0; i < node.namedChildCount; i++) {
+      const child = node.namedChild(i);
+      if (child) walk(child);
+    }
   };
   walk(p);
   // An inferred lambda list (`(a, b) -> ...`) has no `name` field to read.
   if (!out.size) {
-    for (let i = 0; i < p.namedChildCount; i++)
-      if (p.namedChild(i).type === 'identifier') out.add(p.namedChild(i).text);
+    for (let i = 0; i < p.namedChildCount; i++) {
+      const child = p.namedChild(i);
+      if (child && child.type === 'identifier') out.add(child.text);
+    }
   }
   return out;
 }
@@ -195,6 +216,10 @@ export const ABSENCE_TESTS = [
   ['length 0', /^\w+\.length\(\)==0$/],
 ];
 
+/**
+ * @param {TsNode} node
+ * @returns {string}
+ */
 function objectText(node) {
   if (node.type === 'method_invocation') return calleeText(node);
   return strip(node.text);
@@ -211,6 +236,10 @@ function objectText(node) {
  * are the same operation, and a family that told them apart would split its own
  * population for a reason no reader would recognise.
  */
+/**
+ * @param {TsNode} callNode
+ * @returns {string}
+ */
 export function calleeText(callNode) {
   if (callNode.type === 'object_creation_expression') {
     const ty = callNode.childForFieldName('type');
@@ -224,7 +253,12 @@ export function calleeText(callNode) {
 }
 
 /** The head of a call chain: `Files.readAttributes(...)` -> `Files`. */
+/**
+ * @param {TsNode} callNode
+ * @returns {string}
+ */
 export function chainHead(callNode) {
+  /** @type {TsNode | null} */
   let n = callNode;
   for (let i = 0; n && i < 40; i++) {
     if (n.type === 'method_invocation') {
@@ -240,10 +274,18 @@ export function chainHead(callNode) {
   return n ? strip(n.text) : '';
 }
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function bodyOf(fnNode) {
   return fnNode.childForFieldName('body') || fnNode.namedChild(fnNode.namedChildCount - 1);
 }
 
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function firstParam(fnNode) {
   const p = fnNode.childForFieldName('parameters');
   if (!p) return null;
@@ -254,9 +296,14 @@ export function firstParam(fnNode) {
 }
 
 /** The node handed over is already the identifier, so its text is the name. */
+/** @param {TsNode} param */
 export const bindingText = param => normaliseText(param.text);
 
 /** A lambda with an expression body (`x -> go(x)`) returns without a return statement. */
+/**
+ * @param {TsNode} fnNode
+ * @returns {TsNode | null}
+ */
 export function expressionBody(fnNode) {
   if (fnNode.type !== 'lambda_expression') return null;
   const body = fnNode.childForFieldName('body');
@@ -264,6 +311,10 @@ export function expressionBody(fnNode) {
   return body;
 }
 
+/**
+ * @param {TsNode} node
+ * @returns {string}
+ */
 export function functionNameOf(node) {
   const own = node.childForFieldName ? node.childForFieldName('name') : null;
   if (own) return own.text;
@@ -279,25 +330,41 @@ export function functionNameOf(node) {
   return '<anonymous>';
 }
 
+/**
+ * @param {TsNode} node
+ * @param {string} type
+ * @returns {TsNode | null}
+ */
 function firstOfType(node, type) {
-  for (let i = 0; i < node.namedChildCount; i++)
-    if (node.namedChild(i).type === type) return node.namedChild(i);
+  for (let i = 0; i < node.namedChildCount; i++) {
+    const child = node.namedChild(i);
+    if (child && child.type === type) return child;
+  }
   return null;
 }
 
+/**
+ * @param {TsNode | null} tryStmt
+ * @param {TsNode} fallback
+ */
 function guardedRange(tryStmt, fallback) {
   const empty = { from: fallback.startIndex, to: fallback.startIndex };
   if (!tryStmt) return empty;
   const ok = tryStmt.type === 'try_statement' || tryStmt.type === 'try_with_resources_statement';
   if (!ok) return empty;
+  /** @type {TsNode[]} */
   const parts = [];
   for (let i = 0; i < tryStmt.namedChildCount; i++) {
     const c = tryStmt.namedChild(i);
+    if (!c) continue;
     if (c.type === 'catch_clause' || c.type === 'finally_clause') continue;
     parts.push(c);
   }
   if (!parts.length) return empty;
-  return { from: parts[0].startIndex, to: parts[parts.length - 1].endIndex };
+  const first = parts[0];
+  const last = parts[parts.length - 1];
+  if (!first || !last) return empty;
+  return { from: first.startIndex, to: last.endIndex };
 }
 
 /**
@@ -307,6 +374,9 @@ function guardedRange(tryStmt, fallback) {
  * performs the read that fails in its `resources` field, not in its body, and a
  * range computed from the body alone finds no read, leaves the handler with no
  * family, and drops it from every rule that needs one.
+ */
+/**
+ * @param {TsNode} node
  */
 export function catchSiteOf(node) {
   if (node.type !== 'catch_clause') return null;
@@ -322,7 +392,9 @@ export function catchSiteOf(node) {
 }
 
 /** Java has no promise chain, so no handler of that kind exists. */
-export const promiseCatchOf = () => null;
+/** @param {TsNode} _node */
+export const promiseCatchOf = (_node) => null;
 
 /** Nor a callback whose every return answers a failure. */
-export const isFailureOnlyCallback = () => false;
+/** @param {TsNode} _fnNode */
+export const isFailureOnlyCallback = (_fnNode) => false;

@@ -4,12 +4,20 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const PKG = require('../package.json');
+const PKG = /** @type {{ name: string, version: string }} */ (require('../package.json'));
+
+/** @typedef {import('./types.mjs').Finding} Finding */
+/** @typedef {import('./types.mjs').SarifBuildOptions} SarifBuildOptions */
+/** @typedef {import('./types.mjs').SarifRule} SarifRule */
 
 export const SARIF_SCHEMA = 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json';
 export const INFO_URI = 'https://github.com/wojnarowicz-dev/looks-clean';
 export const HELP_URI = 'https://github.com/wojnarowicz-dev/looks-clean/blob/main/docs/reference.md';
 
+/**
+ * @param {string} anchor
+ * @returns {string}
+ */
 function ruleHelpUri(anchor) {
   return HELP_URI + '#' + anchor;
 }
@@ -102,8 +110,12 @@ export const SARIF_RULES = {
   },
 };
 
+/**
+ * @param {string} ruleName
+ * @returns {SarifRule}
+ */
 function ruleMeta(ruleName) {
-  return SARIF_RULES[ruleName] || {
+  return SARIF_RULES[/** @type {keyof typeof SARIF_RULES} */ (ruleName)] || {
     id: 'looks-clean/' + ruleName,
     name: ruleName,
     level: 'warning',
@@ -123,6 +135,12 @@ function ruleMeta(ruleName) {
   };
 }
 
+/**
+ * @param {Finding | null | undefined} finding
+ * @param {string} ruleId
+ * @param {string} file
+ * @returns {string}
+ */
 function fingerprintOf(finding, ruleId, file) {
   // THE LINE NUMBER IS NOT PART OF THE IDENTITY. Snapshot ids already follow
   // that rule: an unrelated edit above a finding moves the line and must not
@@ -135,6 +153,12 @@ function fingerprintOf(finding, ruleId, file) {
     .slice(0, 16);
 }
 
+/**
+ * @param {string} filePath
+ * @param {string | undefined} rootDir
+ * @param {string | undefined} baseDir
+ * @returns {string}
+ */
 function toRelativeUri(filePath, rootDir, baseDir) {
   const abs = path.isAbsolute(filePath)
     ? filePath
@@ -143,6 +167,9 @@ function toRelativeUri(filePath, rootDir, baseDir) {
   return rel.split(path.sep).join('/');
 }
 
+/**
+ * @param {SarifRule} r
+ */
 function ruleDescriptor(r) {
   return {
     id: r.id,
@@ -161,10 +188,8 @@ function ruleDescriptor(r) {
 }
 
 /**
- * Build a valid SARIF 2.1.0 document from looks-clean findings.
- *
- * @param {Array<object>} findings
- * @param {{ version?: string, root?: string, baseDir?: string, executionSuccessful?: boolean, exitCode?: number, notification?: string }} [opts]
+ * @param {Finding[]} [findings]
+ * @param {SarifBuildOptions} [opts]
  */
 export function buildSarif(findings = [], opts = {}) {
   const version = opts.version || PKG.version;
@@ -173,7 +198,9 @@ export function buildSarif(findings = [], opts = {}) {
   const executionSuccessful = opts.executionSuccessful !== false;
   const exitCode = typeof opts.exitCode === 'number' ? opts.exitCode : (executionSuccessful ? 0 : 2);
 
+  /** @type {SarifRule[]} */
   const usedRules = [];
+  /** @type {Map<string, number>} */
   const ruleIndexById = new Map();
 
   const results = findings.map((f) => {
@@ -187,7 +214,7 @@ export function buildSarif(findings = [], opts = {}) {
     const msg = f.label ? (f.rule + ': ' + f.label) : meta.short;
     return {
       ruleId: meta.id,
-      ruleIndex: ruleIndexById.get(meta.id),
+      ruleIndex: ruleIndexById.get(meta.id) ?? 0,
       level: meta.level,
       message: { text: msg },
       partialFingerprints: {

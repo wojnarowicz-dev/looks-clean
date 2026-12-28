@@ -24,6 +24,10 @@ import * as JS from './syntax/js.mjs';
 import * as JAVA from './syntax/java.mjs';
 import * as DART from './syntax/dart.mjs';
 
+/** @typedef {import('./types.mjs').Syntax} Syntax */
+/** @typedef {import('./types.mjs').TsParser} TsParser */
+/** @typedef {'ts' | 'tsx' | 'java' | 'dart'} GrammarKind */
+
 const require = createRequire(import.meta.url);
 // THE DART GRAMMAR IS CARRIED, NOT INSTALLED, and that is a decision rather
 // than a shortcut. It is published only inside a package whose install script
@@ -33,6 +37,7 @@ const require = createRequire(import.meta.url);
 // which is this tool's own subject matter. The file, its licence, its version
 // and its sha256 are in vendor/, and the vocabulary layer refuses to go on if
 // the bytes are not the ones recorded there.
+/** @param {string} f */
 const VENDOR = f => fileURLToPath(new URL('../vendor/' + f, import.meta.url));
 
 const WASM = {
@@ -44,10 +49,16 @@ const WASM = {
 
 const SYNTAX = { ts: JS, tsx: JS, java: JAVA, dart: DART };
 
+/** @type {Map<GrammarKind, TsParser>} */
 const cache = new Map();
 
+/**
+ * @param {GrammarKind} kind
+ * @returns {Promise<TsParser>}
+ */
 async function get(kind) {
-  if (cache.has(kind)) return cache.get(kind);
+  const hit = cache.get(kind);
+  if (hit) return hit;
   await Parser.init();
   const lang = await Language.load(WASM[kind]);
   const p = new Parser();
@@ -56,18 +67,28 @@ async function get(kind) {
   return p;
 }
 
-/** Which grammar a file needs. .jsx and .tsx carry JSX; everything else does not. */
+/**
+ * @param {string} file
+ * @returns {GrammarKind}
+ */
 export function grammarFor(file) {
   if (/\.java$/i.test(file)) return 'java';
   if (/\.dart$/i.test(file)) return 'dart';
   return /\.(tsx|jsx)$/i.test(file) ? 'tsx' : 'ts';
 }
 
-/** Which node vocabulary reads this file's tree. */
+/**
+ * @param {string} file
+ * @returns {Syntax}
+ */
 export function syntaxFor(file) {
-  return SYNTAX[grammarFor(file)];
+  return /** @type {Syntax} */ (SYNTAX[grammarFor(file)]);
 }
 
+/**
+ * @param {string} file
+ * @returns {Promise<TsParser>}
+ */
 export async function parserFor(file) {
   return get(grammarFor(file));
 }

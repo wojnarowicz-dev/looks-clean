@@ -5,6 +5,15 @@
 // annotation, so every value is escaped before it is printed.
 import fs from 'node:fs';
 
+/** @typedef {import('./types.mjs').GithubFinding} GithubFinding */
+/** @typedef {import('./types.mjs').SarifDocument} SarifDocument */
+/** @typedef {import('./types.mjs').SarifResult} SarifResult */
+/** @typedef {import('./types.mjs').SarifInvocation} SarifInvocation */
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 export function escapeWorkflowData(value) {
   return String(value ?? '')
     .replace(/%/g, '%25')
@@ -12,16 +21,28 @@ export function escapeWorkflowData(value) {
     .replace(/\n/g, '%0A');
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 export function escapeWorkflowProperty(value) {
   return escapeWorkflowData(value)
     .replace(/:/g, '%3A')
     .replace(/,/g, '%2C');
 }
 
+/**
+ * @param {unknown} level
+ * @returns {'error' | 'warning'}
+ */
 function annotationLevel(level) {
   return level === 'error' ? 'error' : 'warning';
 }
 
+/**
+ * @param {GithubFinding | null | undefined} finding
+ * @returns {string}
+ */
 function ruleIdOf(finding) {
   if (finding && finding.ruleId) return String(finding.ruleId);
   if (finding && finding.rule) return 'looks-clean/' + finding.rule;
@@ -29,9 +50,8 @@ function ruleIdOf(finding) {
 }
 
 /**
- * One GitHub workflow command for a finding.
- *
- * @param {{ rule?: string, ruleId?: string, file?: string, line?: number, level?: string, message?: string }} finding
+ * @param {GithubFinding} finding
+ * @returns {string}
  */
 export function formatGithubAnnotation(finding) {
   const ruleId = ruleIdOf(finding);
@@ -43,21 +63,39 @@ export function formatGithubAnnotation(finding) {
   return '::' + level + ' file=' + file + ',line=' + line + ',title=' + title + '::' + message;
 }
 
+/**
+ * @param {GithubFinding[]} [findings]
+ * @returns {string}
+ */
 export function formatGithubOutput(findings = []) {
   if (!findings.length) return '';
   return findings.map(formatGithubAnnotation).join('\n') + '\n';
 }
 
+/**
+ * @param {unknown} message
+ * @returns {string}
+ */
 export function formatGithubError(message) {
   return '::error::' + escapeWorkflowData(message || 'looks-clean could not look') + '\n';
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @returns {SarifInvocation | null}
+ */
 function invocationOf(doc) {
-  return (doc && doc.runs && doc.runs[0] && Array.isArray(doc.runs[0].invocations))
-    ? doc.runs[0].invocations[0]
+  const run = doc && doc.runs && doc.runs[0];
+  return (run && Array.isArray(run.invocations))
+    ? run.invocations[0] ?? null
     : null;
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @param {unknown} exitCode
+ * @returns {boolean}
+ */
 export function scanCouldNotLook(doc, exitCode) {
   if (Number(exitCode) === 2) return true;
   const inv = invocationOf(doc);
@@ -67,12 +105,21 @@ export function scanCouldNotLook(doc, exitCode) {
 
 const COULD_NOT_LOOK = 'The scan could not look (exit 2). This is not a clean result.';
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @returns {string}
+ */
 function notificationOf(doc) {
   const inv = invocationOf(doc);
   const note = inv && Array.isArray(inv.toolExecutionNotifications) && inv.toolExecutionNotifications[0];
   return note && note.message && note.message.text ? note.message.text : '';
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @param {unknown} exitCode
+ * @returns {string}
+ */
 export function annotationsFromSarif(doc, exitCode) {
   const results = resultsOf(doc);
   const findings = results.map((result) => {
@@ -91,12 +138,21 @@ export function annotationsFromSarif(doc, exitCode) {
   return out;
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @returns {SarifResult[]}
+ */
 function resultsOf(doc) {
-  return (doc && doc.runs && doc.runs[0] && Array.isArray(doc.runs[0].results))
-    ? doc.runs[0].results
+  const run = doc && doc.runs && doc.runs[0];
+  return (run && Array.isArray(run.results))
+    ? run.results
     : [];
 }
 
+/**
+ * @param {SarifResult} result
+ * @returns {string}
+ */
 function locationOf(result) {
   const loc = result && result.locations && result.locations[0] && result.locations[0].physicalLocation;
   const uri = loc && loc.artifactLocation && loc.artifactLocation.uri ? loc.artifactLocation.uri : '';
@@ -106,6 +162,10 @@ function locationOf(result) {
 
 const SUMMARY_ROW_CAP = 50;
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function cell(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -116,6 +176,11 @@ function cell(value) {
     .replace(/\r?\n/g, ' ');
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @param {unknown} exitCode
+ * @returns {string}
+ */
 export function humanSummary(doc, exitCode) {
   const results = resultsOf(doc);
   if (scanCouldNotLook(doc, exitCode) && !results.length) {
@@ -136,6 +201,11 @@ export function humanSummary(doc, exitCode) {
   return lines.join('\n') + '\n';
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @param {unknown} exitCode
+ * @returns {string}
+ */
 export function markdownSummary(doc, exitCode) {
   const results = resultsOf(doc);
   const lines = ['## looks-clean', ''];
@@ -175,6 +245,11 @@ export function markdownSummary(doc, exitCode) {
   return lines.join('\n');
 }
 
+/**
+ * @param {SarifDocument | null | undefined} doc
+ * @param {string | undefined} summaryPath
+ * @param {unknown} exitCode
+ */
 export function writeStepSummary(doc, summaryPath, exitCode) {
   if (!summaryPath) return;
   fs.appendFileSync(summaryPath, markdownSummary(doc, exitCode), 'utf8');

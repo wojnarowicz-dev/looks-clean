@@ -10,11 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { t } from '../src/lang.mjs';
 import { firstPositional, valueOf, VALUE_FLAGS } from '../src/args.mjs';
 import { RULE_IDS, NEEDS_POPULATION } from '../src/rules/index.mjs';
+import { errorCode } from '../src/errors.mjs';
+import { help, rules as rulesScreen } from './usage.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '..', 'src');
+/** @param {string} f */
 const mod = f => new URL('file://' + path.join(SRC, f).replace(/\\/g, '/')).href;
 
+/** @type {Record<string, { module: string | null, arg: string, descKey: string, options: string | null }>} */
 const COMMANDS = {
   init: {
     module: null,
@@ -39,7 +43,7 @@ const COMMANDS = {
   rules: { module: null, arg: '', descKey: 'cmdRules', options: null },
 };
 
-const { help, rules: rulesScreen } = await import(new URL('./usage.mjs', import.meta.url).href);
+/** @param {number} [code] @returns {never} */
 const usage = (code = 0) => help(COMMANDS, code);
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -58,7 +62,8 @@ if (cmd === '--version' || cmd === '-v') {
   console.log(createRequire(import.meta.url)('../package.json').version);
   process.exit(0);
 }
-if (!COMMANDS[cmd]) {
+const command = COMMANDS[cmd];
+if (!command) {
   console.error(t('unknownCommand', cmd));
   console.error('');
   usage(2);
@@ -72,7 +77,7 @@ if (cmd === 'init') {
 }
 
 if (rest.length === 0) {
-  console.error(t('inputMissingArg', cmd + ' ' + COMMANDS[cmd].arg));
+  console.error(t('inputMissingArg', cmd + ' ' + command.arg));
   process.exit(2);
 }
 
@@ -88,10 +93,16 @@ if (rest.length === 0) {
 //
 // One list, in src/args.mjs, and a new value-taking flag has one place to be
 // added rather than three.
+/**
+ * @param {string[]} argv
+ * @returns {string[]}
+ */
 const positionals = (argv) => {
+  /** @type {string[]} */
   const out = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === undefined) continue;
     if (a === '-q' || a.startsWith('--')) {
       if (a.startsWith('--') && VALUE_FLAGS.has(a.slice(2))) i++;
       continue;
@@ -108,7 +119,13 @@ if (cmd === 'diff') {
     console.error(t('diffNeedsTwo'));
     process.exit(2);
   }
-  const d = printDiff(readSnapshot(files[0]), readSnapshot(files[1]),
+  const prevFile = files[0];
+  const currFile = files[1];
+  if (prevFile === undefined || currFile === undefined) {
+    console.error(t('diffNeedsTwo'));
+    process.exit(2);
+  }
+  const d = printDiff(readSnapshot(prevFile), readSnapshot(currFile),
     { showUnchanged: rest.includes('--all') });
   // The exit code carries information for CI: 1 = there are new findings.
   process.exit(d.added.length ? 1 : 0);
@@ -118,11 +135,12 @@ if (cmd === 'rank') {
   const { readSnapshot } = await import(mod('snapshot.mjs'));
   const { printRanking } = await import(mod('rank.mjs'));
   const files = positionals(rest);
-  const top = +valueOf(rest, 'top', 20) || 20;
+  const top = Number(valueOf(rest, 'top', 20)) || 20;
   if (files.length === 0) {
     console.error(t('rankNeedsOne'));
     process.exit(2);
   }
+  /** @type {import('../src/types.mjs').ScanResult[]} */
   const snaps = [];
   for (const f of files) {
     // A SNAPSHOT THAT WILL NOT READ STOPS THE COMMAND. Skipping it and ranking
@@ -131,7 +149,7 @@ if (cmd === 'rank') {
     try {
       snaps.push(readSnapshot(f));
     } catch (e) {
-      console.error(t('snapshotUnreadable', f, e.code || e.message));
+      console.error(t('snapshotUnreadable', f, errorCode(e)));
       process.exit(2);
     }
   }
@@ -145,8 +163,12 @@ if (cmd === 'rank') {
 // because no wasm grammar has been loaded yet.
 {
   const { requireDirectory } = await import(mod('input.mjs'));
-  requireDirectory(firstPositional(rest), COMMANDS[cmd].arg);
+  requireDirectory(firstPositional(rest), command.arg);
 }
 
-process.argv = [process.argv[0], path.join(SRC, COMMANDS[cmd].module), ...rest];
-await import(mod(COMMANDS[cmd].module));
+const moduleName = command.module;
+if (!moduleName) {
+  usage(2);
+}
+process.argv = [process.argv[0] ?? 'node', path.join(SRC, moduleName), ...rest];
+await import(mod(moduleName));
