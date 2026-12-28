@@ -95,6 +95,9 @@ if (fs.existsSync(INIT_COMMAND)) {
     '');
   check('the init command writes the workflow only after confirmation',
     /confirm/i.test(body) && body.includes('.github/workflows/looks-clean.yml'), '');
+  const write = body.split('## Write')[1] || '';
+  check('the init command passes the same directory on write',
+    /\$ARGUMENTS/.test(write) && /same path after `init`/.test(write), '');
 }
 
 check('skills/looks-clean/SKILL.md exists', fs.existsSync(SKILL), SKILL);

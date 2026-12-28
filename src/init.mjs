@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './lang.mjs';
-import { firstPositional, hasFlag, isFlagToken, VALUE_FLAGS } from './args.mjs';
+import { firstPositional, hasFlag, isFlagToken } from './args.mjs';
 import { requireDirectory } from './input.mjs';
 import { LANGUAGES, PAGE_EXTENSIONS, languagesJoined } from './languages.mjs';
 
@@ -23,6 +23,7 @@ const SKIP_DIRS = new Set([
 ]);
 
 const INIT_FLAGS = new Set(['dry-run', 'force', 'lang']);
+const INIT_VALUE_FLAGS = new Set(['lang']);
 
 const MARKERS = [
   ['package.json', 'JavaScript'],
@@ -74,7 +75,7 @@ function unknownFlags(argv) {
       continue;
     }
     const name = a.slice(2);
-    if (VALUE_FLAGS.has(name) || name === 'lang') {
+    if (INIT_VALUE_FLAGS.has(name)) {
       i++;
       continue;
     }
@@ -156,7 +157,7 @@ export function runInit(argv) {
 
   const dryRun = hasFlag(argv, 'dry-run');
   const force = hasFlag(argv, 'force');
-  const dirArg = firstPositional(argv) || '.';
+  const dirArg = firstPositional(argv, INIT_VALUE_FLAGS) || '.';
   const root = path.resolve(requireDirectory(dirArg, '[dir]'));
   const dest = path.join(root, WORKFLOW_REL);
   const yaml = workflowYaml();

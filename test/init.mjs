@@ -173,6 +173,25 @@ console.log('looks-clean — init writes a workflow, and only when asked\n');
     r.status === 0 && (r.stdout || '').includes('permissions:'), 'exit ' + r.status);
 }
 
+// ---------------------------------------------------------------- unknown flags
+{
+  const dir = freshProject('unknown-flag', {
+    'package.json': '{"name":"sample-web-app"}\n',
+  });
+  const nested = path.join(dir, 'app');
+  fs.mkdirSync(nested);
+  fs.writeFileSync(path.join(nested, 'package.json'), '{"name":"nested-app"}\n');
+  const r = run(['init', '--json', 'out.json', nested, '--dry-run', '--lang', 'en'], dir);
+  const err = String(r.stderr || '') + String(r.stdout || '');
+  check('init rejects a scan flag such as --json', r.status !== 0, 'exit ' + r.status);
+  check('rejected --json names the unknown flag',
+    /--json/.test(err), err.trim().split(/\r?\n/).slice(-1)[0].slice(0, 60));
+  check('rejected --json writes no workflow in the current directory',
+    !fs.existsSync(workflowPath(dir)), '');
+  check('rejected --json writes no workflow in the named directory',
+    !fs.existsSync(workflowPath(nested)), '');
+}
+
 // ---------------------------------------------------------------- plugin command
 {
   check('commands/looks-clean-init.md exists', fs.existsSync(COMMAND), COMMAND);
@@ -184,6 +203,9 @@ console.log('looks-clean — init writes a workflow, and only when asked\n');
       !/\bnpx\b/.test(body), /\bnpx\b/.test(body) ? 'found npx' : 'no npx');
     check('looks-clean-init.md writes only after the user confirms',
       /confirm/i.test(body) && body.includes('.github/workflows/looks-clean.yml'), '');
+    const write = body.split('## Write')[1] || '';
+    check('looks-clean-init.md passes the same directory on write',
+      /\$ARGUMENTS/.test(write) && /same path after `init`/.test(write), '');
   }
 }
 
