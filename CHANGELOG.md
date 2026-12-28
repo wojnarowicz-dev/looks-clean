@@ -5,6 +5,11 @@ notes that used to sit at the top of the README.
 
 ## Unreleased
 
+* **Claude Code can install this repository as a plugin.**
+  `.claude-plugin/plugin.json` names the plugin, and `commands/looks-clean.md`
+  tells Claude Code to run `npx looks-clean scan .`, read the findings and the
+  exit code, and fix real issues without silencing checks. Install with
+  `/plugin install wojnarowicz-dev/looks-clean` on Claude Code v2.1.337 or later.
 * **The GitHub Action counts findings from JSON or GitHub output when SARIF is empty or truncated.**
   A partial report no longer publishes `findings-count` as `0`, and the job
   summary uses the same fallback. An empty `sarif-file` still writes a temporary

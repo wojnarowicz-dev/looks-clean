@@ -3,8 +3,18 @@
   "version": "0.6.0",
   "description": "Finds places where a failure looks like an empty result, by comparing each site with its neighbours.",
   "author": {
-    "name": "wojnarowicz-dev"
+    "name": "Aleksander Wojnarowicz"
   },
   "license": "MIT",
+  "repository": "https://github.com/wojnarowicz-dev/looks-clean",
+  "keywords": [
+    "static-analysis",
+    "error-handling",
+    "silent-failure",
+    "javascript",
+    "typescript",
+    "java",
+    "dart"
+  ],
   "skills": "./skills/looks-clean"
 }

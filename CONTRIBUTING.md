@@ -31,6 +31,15 @@ Windows.
 A change that silences a false alarm also needs a test showing that a real case
 next to it is still reported.
 
+## Verifying your change
+
+```bash
+npm ci --ignore-scripts && npm test
+```
+
+That is the same pair CI runs. Exit `2` on a public clone is expected: one
+layer cannot reach private checkouts. Exit `1` means something failed.
+
 ## Before a larger change
 
 Open an issue first. A new rule or language is worth discussing before you spend

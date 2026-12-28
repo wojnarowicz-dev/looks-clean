@@ -625,7 +625,7 @@ try { fs.rmSync(path.join(ROOT, '.looks-clean', 'readme-cmd.json'), { force: tru
       // path, get exit 2 back, and call that a pass — this tool's own subject,
       // inside the test written to prevent it. Only a dot glued to a word is
       // punctuation.
-      const rest = n.rest.replace(/(?<=[A-Za-z0-9])[.,;:]$/, '').replace(/[,;:]$/, '').trim();
+      const rest = n.rest.replace(/\s+#.*$/, '').replace(/(?<=[A-Za-z0-9])[.,;:]$/, '').replace(/[,;:]$/, '').trim();
       if (!rest) continue;
       const args = rest.split(/\s+/)
         .map(a => a.replace('<dir>', path.join(HERE, 'fixtures', 'project'))
@@ -829,6 +829,15 @@ for (const [refFile, lang] of REFERENCES) {
       freshLines.some(l => l.includes('api.js:42')) && svg.includes('api.js:42'),
     '');
 
+  const landing = spawnSync(process.execPath,
+    [CLI, 'scan', 'examples/project', '--config', '.looks-clean.json',
+      '--top', '1', '--lang', 'en'],
+    { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e9 });
+  const landingOut = (landing.stdout || '').replace(/\s+$/, '');
+  check('the landing scan of examples/project exits 1 with 7 findings',
+    landing.status === 1 && /^findings: 7$/m.test(landingOut),
+    'exit ' + landing.status);
+
   for (const [file] of READMES) {
     const page = text[file];
     const lines = page.replace(/\n$/, '').split(/\r?\n/).length;
@@ -845,13 +854,33 @@ for (const [refFile, lang] of REFERENCES) {
       continue;
     }
     const shown = block[1].replace(/\s+$/, '');
-    check(file + ' demo output matches a fresh run', shown === fresh,
-      shown === fresh ? fresh.split('\n').length + ' lines identical'
+    const expected = file === 'README.md' ? landingOut : fresh;
+    check(file + ' demo output matches a fresh run', shown === expected,
+      shown === expected ? expected.split('\n').length + ' lines identical'
         : 'page and tool disagree');
     const svgHasFullDump = freshLines.every(line => svg.includes(escapeXml(line)));
     if (svgHasFullDump)
       check(file + ' demo.svg carries the same output lines', true, '');
   }
+
+  check('README.md documents the Claude Code plugin install',
+    text['README.md'].includes('/plugin install wojnarowicz-dev/looks-clean'), '');
+  check('README.md states Node.js 18+ above the install commands',
+    /Node\.js 18/.test(text['README.md']) &&
+      text['README.md'].indexOf('Node.js 18') < text['README.md'].indexOf('npx looks-clean scan .'),
+    '');
+  check('README.md names a post-install smoke check',
+    text['README.md'].includes('npx looks-clean --version') &&
+      text['README.md'].includes('examples/project'),
+    '');
+  check('README.md puts a methodology note next to the rule count',
+    /4 rules/.test(text['README.md']) && text['README.md'].includes('npx looks-clean rules'),
+    '');
+  check('README.md does not link a Polish doc',
+    !/\(README\.pl\.md\)|\(docs\/[^)]+\.pl\.md\)/.test(text['README.md']), '');
+  const contributing = fs.readFileSync(path.join(ROOT, 'CONTRIBUTING.md'), 'utf8');
+  check('CONTRIBUTING.md names the CI reproduce command',
+    contributing.includes('npm ci --ignore-scripts && npm test'), '');
 
   check('README.md links the GitHub Action from the top nav',
     text['README.md'].includes('[GitHub Action](#github-action)'), '');
