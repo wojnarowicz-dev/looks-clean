@@ -34,7 +34,7 @@ looks-clean — failure that is indistinguishable from an empty result
 root=examples/project
 read: 4 files, 50 functions, 15 error handlers, 19 external reads
 rules: swallowed, default-on-error, no-timeout, same-answer   layer: file   minpop: 3
-settings: exclusions=21 (config: .looks-clean.json)
+settings: exclusions=24 (config: .looks-clean.json)
 findings: 7
 per rule: swallowed=2  default-on-error=3  no-timeout=1  same-answer=1
 layers where every peer does it the same way, so nothing was reported: 12   (--verbose lists them)

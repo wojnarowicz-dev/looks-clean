@@ -80,11 +80,11 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 <!-- lc:claim name=knownAnswersInScope value=6 -->
 <!-- lc:claim name=families value=9 -->
 <!-- lc:claim name=languages value=2 -->
-<!-- lc:claim name=messages value=172 -->
+<!-- lc:claim name=messages value=177 -->
 <!-- lc:claim name=fixtureFindings value=7 -->
 <!-- lc:claim name=fixturePlanted value=4 -->
 <!-- lc:claim name=cleanFindings value=0 -->
-<!-- lc:claim name=defaultExclusions value=19 -->
+<!-- lc:claim name=defaultExclusions value=22 -->
 <!-- lc:claim name=precisionMeasurements value=2 -->
 <!-- lc:claim name=precisionProjects value=3 -->
 <!-- lc:claim name=precisionReported value=27 -->

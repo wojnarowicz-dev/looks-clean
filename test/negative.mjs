@@ -29,6 +29,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { collectFiles, relFromRoot } from '../src/collect.mjs';
+import { loadConfig } from '../src/config.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -58,6 +60,9 @@ function scan(dir, extra = []) {
   return {
     snap: JSON.parse(fs.readFileSync(snap, 'utf8')),
     out: (r.stdout || '') + (r.stderr || ''),
+    status: r.status,
+    stdout: r.stdout || '',
+    stderr: r.stderr || '',
   };
 }
 
@@ -383,9 +388,9 @@ check('neither silence is left uncounted',
   check('a commented ignore catch is still flagged as swallowed',
     !!branches && swallowedIn('ignore-catch.js'),
     swallowedIn('ignore-catch.js') ? 'ignore-catch.js' : 'missed ignore-catch.js');
-  check('an empty cleanup catch is still flagged as swallowed',
-    !!branches && swallowedIn('cleanup-catch.js'),
-    swallowedIn('cleanup-catch.js') ? 'cleanup-catch.js' : 'missed cleanup-catch.js');
+  check('a cleanup catch that only closes a handle is not flagged as swallowed',
+    !!branches && !swallowedIn('cleanup-catch.js'),
+    swallowedIn('cleanup-catch.js') ? 'flagged cleanup-catch.js' : '');
   check('a .catch(() => {}) guard is still flagged as swallowed',
     !!branches && swallowedIn('empty-guard.js'),
     swallowedIn('empty-guard.js') ? 'empty-guard.js' : 'missed empty-guard.js');
@@ -808,9 +813,9 @@ check('neither silence is left uncounted',
   check('promise .catch(() => []) is still flagged as swallowed',
     !!fb && hasRule('swallowed', 'promise-catch.js'),
     hasRule('swallowed', 'promise-catch.js') ? 'promise-catch.js' : 'missed promise-catch.js');
-  check('catch with only a cleanup call is still flagged as swallowed',
-    !!fb && hasRule('swallowed', 'cleanup-call.js'),
-    hasRule('swallowed', 'cleanup-call.js') ? 'cleanup-call.js' : 'missed cleanup-call.js');
+  check('catch with only a cleanup call is not flagged as swallowed',
+    !!fb && !hasRule('swallowed', 'cleanup-call.js'),
+    hasRule('swallowed', 'cleanup-call.js') ? 'flagged cleanup-call.js' : '');
   check('outer catch whose nested catch returns a fallback is still flagged as swallowed',
     !!fb && findings.some(f => f.rule === 'swallowed' &&
       f.file.endsWith('nested-catch-fallback.js') && f.line === 5),
@@ -822,6 +827,318 @@ check('neither silence is left uncounted',
     !!fb && hasRule('default-on-error', 'default-on-error-guard.js'),
     hasRule('default-on-error', 'default-on-error-guard.js')
       ? 'default-on-error-guard.js' : 'missed default-on-error on []');
+}
+
+// Declaration files and type-only import() are not runtime reads. Paired with
+// a real minority runtime fetch() that still has to be caught.
+{
+  const dtsDir = path.join(TMP, 'declaration-files');
+  fs.mkdirSync(dtsDir, { recursive: true });
+  fs.writeFileSync(path.join(dtsDir, 'api.d.ts'),
+    'export type Foo = import("./bar").Foo;\n' +
+    'export type Bar = typeof import("./mod");\n' +
+    'declare function load(): Promise<import("./pkg").Thing>;\n');
+  fs.writeFileSync(path.join(dtsDir, 'api.d.mts'),
+    'export type Foo = import("./bar").Foo;\n');
+  fs.writeFileSync(path.join(dtsDir, 'api.d.cts'),
+    'export type Foo = import("./bar").Foo;\n');
+  fs.writeFileSync(path.join(dtsDir, 'foo.D.TS'),
+    'export type Foo = import("./bar").Foo;\n');
+  const dts = scan(dtsDir);
+  check('declaration files produce 0 findings',
+    !!dts && dts.snap.findings.length === 0,
+    dts ? dts.snap.findings.map(f => f.rule + ' ' + f.file + ':' + f.line).join('; ') || '0 findings' : 'no snapshot');
+  check('declaration files contribute 0 runtime reads',
+    !!dts && dts.snap.counts.reads === 0,
+    dts ? dts.snap.counts.reads + ' reads, ' + dts.snap.counts.files + ' files' : 'no snapshot');
+
+  const typeDir = path.join(TMP, 'type-only-import');
+  fs.mkdirSync(typeDir, { recursive: true });
+  fs.writeFileSync(path.join(typeDir, 'mod.ts'),
+    'export type X = typeof import("node:worker_threads");\n' +
+    'export type A = import("./a").A;\n' +
+    'export async function loadD() {\n' +
+    '  return Promise.race([fetch("/d"), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 1000))]);\n' +
+    '}\n' +
+    'export async function loadE() {\n' +
+    '  return Promise.race([fetch("/e"), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 1000))]);\n' +
+    '}\n' +
+    'export async function loadF() {\n' +
+    '  return Promise.race([fetch("/f"), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 1000))]);\n' +
+    '}\n' +
+    'export async function loadG() {\n' +
+    '  return Promise.race([fetch("/g"), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 1000))]);\n' +
+    '}\n' +
+    'export async function loadH() {\n' +
+    '  return Promise.race([fetch("/h"), new Promise((_, rej) => setTimeout(() => rej(new Error("t")), 1000))]);\n' +
+    '}\n' +
+    'export async function loadI() { return fetch("/i"); }\n');
+  const typed = scan(typeDir);
+  const typeHits = typed ? typed.snap.findings.filter(f => f.line <= 2) : [];
+  check('type X = typeof import("node:worker_threads") in .ts produces 0 findings',
+    !!typed && typeHits.length === 0 && typed.snap.findings.every(f => f.line > 2),
+    typeHits.length ? typeHits.map(f => f.rule + ':' + f.line).join(', ') : '0 type-position findings');
+  const runtimeHit = typed && typed.snap.findings.find(f =>
+    f.rule === 'no-timeout' && f.file.endsWith('mod.ts'));
+  check('a minority runtime fetch() without timeout is still reported',
+    !!runtimeHit, runtimeHit ? runtimeHit.file + ':' + runtimeHit.line : 'missed runtime fetch');
+}
+
+// no-timeout may only flag a strict minority: odd > 0 && safe > 0 && odd < safe.
+{
+  const bunDir = path.join(TMP, 'timeout-180');
+  fs.mkdirSync(bunDir, { recursive: true });
+  let bunSrc = 'async function safe0(url) { return fetch(url, { signal: AbortSignal.timeout(1000) }); }\n';
+  for (let i = 0; i < 179; i++)
+    bunSrc += 'async function odd' + i + '(url) { return fetch(url); }\n';
+  fs.writeFileSync(path.join(bunDir, 'net.js'), bunSrc);
+  const bun = scan(bunDir);
+  const bunHits = bun ? bun.snap.findings.filter(f => f.rule === 'no-timeout') : [];
+  check('peers=180, safe=1, odd=179 produce 0 no-timeout findings',
+    !!bun && bunHits.length === 0,
+    bunHits.length ? bunHits.length + ' findings' : '0 findings');
+
+  const tieDir = path.join(TMP, 'timeout-tie');
+  fs.mkdirSync(tieDir, { recursive: true });
+  let tieSrc = '';
+  for (let i = 0; i < 5; i++)
+    tieSrc += 'async function safe' + i + '(url) { return fetch(url, { signal: AbortSignal.timeout(1000) }); }\n';
+  for (let i = 0; i < 5; i++)
+    tieSrc += 'async function odd' + i + '(url) { return fetch(url); }\n';
+  fs.writeFileSync(path.join(tieDir, 'net.js'), tieSrc);
+  const tie = scan(tieDir);
+  const tieHits = tie ? tie.snap.findings.filter(f => f.rule === 'no-timeout') : [];
+  check('peers=10, safe=5, odd=5 (50/50 tie) produce 0 no-timeout findings',
+    !!tie && tieHits.length === 0,
+    tieHits.length ? tieHits.length + ' findings' : '0 findings');
+
+  const minorityDir = path.join(TMP, 'timeout-minority');
+  fs.mkdirSync(minorityDir, { recursive: true });
+  let minoritySrc = '';
+  for (let i = 0; i < 9; i++)
+    minoritySrc += 'async function safe' + i + '(url) { return fetch(url, { signal: AbortSignal.timeout(1000) }); }\n';
+  minoritySrc += 'async function odd0(url) { return fetch(url); }\n';
+  fs.writeFileSync(path.join(minorityDir, 'net.js'), minoritySrc);
+  const minority = scan(minorityDir);
+  const minorityHits = minority ? minority.snap.findings.filter(f => f.rule === 'no-timeout') : [];
+  check('peers=10, safe=9, odd=1 produce 1 no-timeout finding and exit 1',
+    minorityHits.length === 1 && !!minority && minority.status === 1,
+    minorityHits.length + ' findings, exit ' + (minority ? minority.status : 'none'));
+}
+
+// Cleanup/compat catches are respected only narrowly. Excuse comments and
+// bare catch {} around JSON.parse / readFile stay findings. alone=true is
+// ranked and printed apart from peer-contrast findings.
+{
+  const quietDir = path.join(TMP, 'deliberate-catch');
+  fs.mkdirSync(quietDir, { recursive: true });
+  fs.writeFileSync(path.join(quietDir, 'optional.js'),
+    "const fs = require('fs');\n" +
+    "function readOptional(p) {\n" +
+    "  try { return fs.readFileSync(p, 'utf8'); }\n" +
+    "  catch { /* intentional: missing file is fine */ }\n" +
+    "  return '';\n" +
+    "}\n" +
+    "function parseJson(s) {\n" +
+    "  try { return JSON.parse(s); }\n" +
+    "  catch {}\n" +
+    "}\n");
+  fs.writeFileSync(path.join(quietDir, 'exists.js'),
+    "const fs = require('fs');\n" +
+    "function existsSync(p) {\n" +
+    "  try { fs.accessSync(p); return true; }\n" +
+    "  catch { return false; }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(quietDir, 'cleanup.js'),
+    "function drop(handle) {\n" +
+    "  try { handle.read(); }\n" +
+    "  catch { handle.close(); }\n" +
+    "}\n" +
+    "function halt(ctrl) {\n" +
+    "  try { ctrl.run(); }\n" +
+    "  catch { ctrl.abort(); }\n" +
+    "}\n");
+  fs.writeFileSync(path.join(quietDir, 'ignore.js'),
+    "const fs = require('fs');\n" +
+    "function readIgnore(p) {\n" +
+    "  try { return fs.readFileSync(p, 'utf8'); }\n" +
+    "  catch { /* ignore */ }\n" +
+    "  return '';\n" +
+    "}\n");
+  const quiet = scan(quietDir);
+  const swallowedQuiet = quiet ? quiet.snap.findings.filter(f => f.rule === 'swallowed') : [];
+  check('a catch commented intentional is still flagged as swallowed',
+    swallowedQuiet.some(f => f.file.endsWith('optional.js')),
+    swallowedQuiet.some(f => f.file.endsWith('optional.js')) ? 'optional.js' : 'missed optional.js');
+  check('a bare catch {} around JSON.parse is still flagged as swallowed',
+    swallowedQuiet.filter(f => f.file.endsWith('optional.js')).length >= 2,
+    swallowedQuiet.filter(f => f.file.endsWith('optional.js')).length + ' findings in optional.js');
+  check('an existsSync shim that returns false is not flagged as swallowed',
+    !!quiet && !swallowedQuiet.some(f => f.file.endsWith('exists.js')),
+    swallowedQuiet.some(f => f.file.endsWith('exists.js')) ? 'flagged exists.js' : 'exists.js quiet');
+  check('close/abort cleanup catches are not flagged as swallowed',
+    !!quiet && !swallowedQuiet.some(f => f.file.endsWith('cleanup.js')),
+    swallowedQuiet.some(f => f.file.endsWith('cleanup.js')) ? 'flagged cleanup.js' : 'cleanup.js quiet');
+  check('a catch commented only ignore is still flagged as swallowed',
+    swallowedQuiet.some(f => f.file.endsWith('ignore.js')),
+    swallowedQuiet.some(f => f.file.endsWith('ignore.js')) ? 'ignore.js' : 'missed ignore.js');
+  const ignoreFinding = swallowedQuiet.find(f => f.file.endsWith('ignore.js'));
+  check('an alone swallowed finding is marked peers 0/0',
+    !!ignoreFinding && ignoreFinding.detail && ignoreFinding.detail.alone === true &&
+      ignoreFinding.meta && ignoreFinding.meta.peers === 0,
+    ignoreFinding ? 'alone=' + String(ignoreFinding.detail && ignoreFinding.detail.alone) +
+      ' peers=' + String(ignoreFinding.meta && ignoreFinding.meta.peers) : 'no ignore finding');
+  check('alone observations are printed apart from peer-contrast findings',
+    !!quiet && /OBSERVATIONS — swallowed handlers with no neighbours compared \(peers 0\/0\)/.test(quiet.out),
+    quiet && /OBSERVATIONS/.test(quiet.out) ? 'heading present' : 'missing alone heading');
+  if (quiet && ignoreFinding) {
+    const peerHit = quiet.snap.findings.find(f => f.rule !== 'swallowed' || !(f.detail && f.detail.alone));
+    if (peerHit && ignoreFinding.score !== undefined && peerHit.score !== undefined) {
+      check('alone=true ranks below a peer-contrast finding',
+        ignoreFinding.score <= peerHit.score,
+        'alone=' + ignoreFinding.score + ' peer=' + peerHit.score);
+    }
+  }
+}
+
+// Windows / PowerShell 5.1: BOM, CRLF, case, slashes, symlinks, sort.
+{
+  const winDir = path.join(TMP, 'windows-paths');
+  fs.mkdirSync(path.join(winDir, 'sub'), { recursive: true });
+  const crlf = 'async function safe0(url) {\r\n  return fetch(url, { signal: AbortSignal.timeout(1000) });\r\n}\r\n' +
+    'async function safe1(url) {\r\n  return fetch(url, { signal: AbortSignal.timeout(1000) });\r\n}\r\n' +
+    'async function safe2(url) {\r\n  return fetch(url, { signal: AbortSignal.timeout(1000) });\r\n}\r\n' +
+    'async function odd0(url) {\r\n  return fetch(url);\r\n}\r\n';
+  fs.writeFileSync(path.join(winDir, 'sub', 'net.js'), '\uFEFF' + crlf);
+  fs.writeFileSync(path.join(winDir, 'aaa.js'), 'export const a = 1;\n');
+  fs.writeFileSync(path.join(winDir, 'zzz.js'), 'export const z = 1;\n');
+  fs.writeFileSync(path.join(winDir, 'foo.D.TS'), 'export type X = typeof import("node:worker_threads");\n');
+  try {
+    fs.symlinkSync(path.join(winDir, 'sub', 'net.js'), path.join(winDir, 'link.js'));
+  } catch {
+    // looks-clean: ok — a host that cannot create a symlink still has to run the rest of this case
+  }
+  const win = scan(winDir);
+  const winHit = win && win.snap.findings.find(f => f.rule === 'no-timeout');
+  check('a BOM + CRLF file still reports the minority fetch on the right line',
+    !!winHit && winHit.line === 11,
+    winHit ? winHit.file + ':' + winHit.line : 'missed CRLF finding');
+  check('finding paths use forward slashes and no leading ./',
+    !!winHit && !winHit.file.includes('\\') && !winHit.file.startsWith('./') &&
+      winHit.file.replace(/\\/g, '/') === winHit.file,
+    winHit ? winHit.file : 'no finding');
+  check('a symlink to a source file is not read as a second copy',
+    !!win && win.snap.counts.files === 3,
+    win ? win.snap.counts.files + ' files' : 'no snapshot');
+
+  const cfg = loadConfig(['--config', CONFIG], winDir);
+  const collected = collectFiles(winDir, cfg);
+  const names = collected.script.map(f => relFromRoot(winDir, f));
+  check('Windows-path unit: relative paths use / and no ./',
+    names.every(n => !n.includes('\\') && !n.startsWith('./') && n === n.replace(/\\/g, '/')),
+    names.join(', '));
+  check('Windows-path unit: collected files are sorted',
+    names.join('|') === names.slice().sort((a, b) => a.localeCompare(b)).join('|'),
+    names.join(', '));
+  check('Windows-path unit: foo.D.TS is treated as a declaration file',
+    !names.some(n => n.toLowerCase().endsWith('.d.ts')),
+    names.join(', '));
+}
+
+// Default exclusions must not treat an ancestor or scan root named Test/Build
+// as `test/` or `build/`. Declaration files stay excluded case-insensitively.
+{
+  const parent = path.join(TMP, 'Test', 'Build');
+  const proj = path.join(parent, 'app');
+  fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+  fs.mkdirSync(path.join(proj, 'Build'), { recursive: true });
+  fs.mkdirSync(path.join(proj, 'test'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'src', 'a.js'), 'export const n = 1;\n');
+  fs.writeFileSync(path.join(proj, 'Build', 'keep.js'), 'export const b = 1;\n');
+  fs.writeFileSync(path.join(proj, 'test', 'skip.js'), 'export const t = 1;\n');
+  fs.writeFileSync(path.join(proj, 'src', 'api.D.TS'), 'export type X = string;\n');
+  const cfg = loadConfig([], proj);
+  const collected = collectFiles(proj, cfg);
+  const names = collected.script.map(f => relFromRoot(proj, f));
+  check('a scan root under ancestors named Test and Build still reads source files',
+    names.includes('src/a.js'),
+    names.join(', ') || 'no files');
+  check('a source directory named Build is not treated as build/',
+    names.includes('Build/keep.js'),
+    names.join(', ') || 'no files');
+  check('a relative test/ directory is still excluded',
+    !names.includes('test/skip.js'),
+    names.join(', '));
+  check('api.D.TS stays excluded under the default declaration patterns',
+    !names.some(n => n.toLowerCase().endsWith('.d.ts')),
+    names.join(', '));
+}
+
+// Returning false is an existsSync shim only when the function is existsSync
+// AND the guarded call is accessSync/statSync/lstatSync.
+{
+  const statDir = path.join(TMP, 'stat-false');
+  fs.mkdirSync(statDir, { recursive: true });
+  fs.writeFileSync(path.join(statDir, 'meta.js'),
+    "const fs = require('fs');\n" +
+    "function readMeta(p) {\n" +
+    "  try { return fs.statSync(p); }\n" +
+    "  catch { return false; }\n" +
+    "}\n" +
+    "function existsSync(p) {\n" +
+    "  try { return fs.readFileSync(p, 'utf8'); }\n" +
+    "  catch { return false; }\n" +
+    "}\n");
+  const stat = scan(statDir);
+  const swallowedStat = stat ? stat.snap.findings.filter(f => f.rule === 'swallowed') : [];
+  check('a statSync catch that returns false is still flagged as swallowed',
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 4),
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 4) ? 'meta.js:4' : 'missed readMeta');
+  check('existsSync that catches readFileSync and returns false is still flagged',
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 8),
+    swallowedStat.some(f => f.file.endsWith('meta.js') && f.line === 8) ? 'meta.js:8' : 'missed existsSync/readFile');
+}
+
+// Qualified CommonJS shims keep the assignment target as the function name.
+{
+  const qualDir = path.join(TMP, 'exists-qualified');
+  fs.mkdirSync(qualDir, { recursive: true });
+  fs.writeFileSync(path.join(qualDir, 'exports-exists.js'),
+    "const fs = require('fs');\n" +
+    "exports.existsSync = function (p) {\n" +
+    "  try { fs.accessSync(p); return true; }\n" +
+    "  catch { return false; }\n" +
+    "};\n");
+  fs.writeFileSync(path.join(qualDir, 'module-exists.js'),
+    "const fs = require('fs');\n" +
+    "module.exports.existsSync = function (p) {\n" +
+    "  try { fs.statSync(p); return true; }\n" +
+    "  catch { return false; }\n" +
+    "};\n");
+  fs.writeFileSync(path.join(qualDir, 'exports-read.js'),
+    "const fs = require('fs');\n" +
+    "exports.existsSync = function (p) {\n" +
+    "  try { return fs.readFileSync(p, 'utf8'); }\n" +
+    "  catch { return false; }\n" +
+    "};\n" +
+    "exports.readMeta = function (p) {\n" +
+    "  try { return fs.statSync(p); }\n" +
+    "  catch { return false; }\n" +
+    "};\n");
+  const qual = scan(qualDir);
+  const swallowedQual = qual ? qual.snap.findings.filter(f => f.rule === 'swallowed') : [];
+  check('exports.existsSync guarding accessSync and returning false is not flagged',
+    !!qual && !swallowedQual.some(f => f.file.endsWith('exports-exists.js')),
+    swallowedQual.some(f => f.file.endsWith('exports-exists.js')) ? 'flagged exports-exists.js' : 'exports-exists.js quiet');
+  check('module.exports.existsSync guarding statSync and returning false is not flagged',
+    !!qual && !swallowedQual.some(f => f.file.endsWith('module-exists.js')),
+    swallowedQual.some(f => f.file.endsWith('module-exists.js')) ? 'flagged module-exists.js' : 'module-exists.js quiet');
+  check('exports.existsSync that catches readFileSync and returns false is still flagged',
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 4),
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 4) ? 'exports-read.js:4' : 'missed qualified readFile');
+  check('exports.readMeta that catches statSync and returns false is still flagged',
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 8),
+    swallowedQual.some(f => f.file.endsWith('exports-read.js') && f.line === 8) ? 'exports-read.js:8' : 'missed exports.readMeta');
 }
 
 // ---------------------------------------------------------------- the controls

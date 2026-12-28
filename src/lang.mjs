@@ -146,6 +146,15 @@ const S = {
     en: 'the whole peer group does it this way — nothing to deviate from',
     pl: 'cala grupa sasiadow robi tak samo — nie ma od czego odstawac' },
   'tooFewPeers': { en: 'only {0} peer(s), {1} needed', pl: 'tylko {0} sasiadow, potrzeba {1}' },
+  'notMinority': {
+    en: '{0} peer(s) have a time limit and {1} do not — the unguarded reads are not a minority',
+    pl: '{0} sasiadow ma limit czasu, a {1} nie — odczyty bez limitu nie sa mniejszoscia' },
+  'missingRuntimeDep': {
+    en: 'looks-clean: missing dependency "{0}". Run "npm ci" first.',
+    pl: 'looks-clean: missing dependency "{0}". Run "npm ci" first.' },
+  'internalScanError': {
+    en: 'looks-clean: internal error: {0}',
+    pl: 'looks-clean: blad wewnetrzny: {0}' },
 
   // ---------------------------------------------------------------- scan report
   'scanTitle': { en: 'looks-clean — failure that is indistinguishable from an empty result', pl: 'looks-clean — awaria nieodrozninalna od pustego wyniku' },
@@ -161,6 +170,12 @@ const S = {
   'scanNoConvention': {
     en: 'layers where every peer does it the same way, so nothing was reported: {0}   (--verbose lists them)',
     pl: 'warstw, w ktorych kazdy sasiad robi tak samo, wiec nic nie zgloszono: {0}   (--verbose je wypisze)' },
+  'scanNotMinority': {
+    en: 'reads with no time limit that are the majority of their peer group, so nothing was reported: {0}   (--verbose lists them)',
+    pl: 'odczytow bez limitu czasu, ktore sa wiekszoscia w swojej grupie, wiec nic nie zgloszono: {0}   (--verbose je wypisze)' },
+  'scanAloneHead': {
+    en: 'OBSERVATIONS — swallowed handlers with no neighbours compared (peers 0/0): {0}',
+    pl: 'OBSERWACJE — obsluga polykajaca bez porownanych sasiadow (peers 0/0): {0}' },
   'scanSkippedList': { en: 'PASSED OVER — the peer group was too small to say anything', pl: 'POMINIETE — grupa sasiadow za mala, zeby cokolwiek powiedziec' },
 
   // Neighbour notes. THESE LIVE HERE AND NOT IN THE RULES, and it took a run in

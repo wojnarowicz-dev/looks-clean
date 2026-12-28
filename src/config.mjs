@@ -62,6 +62,7 @@ export const DEFAULT_EXCLUDE = [
   '**/*.min.js', '**/*.bundle.js', '**/*.map',
   '**/test/**', '**/tests/**', '**/spec/**', '**/__tests__/**',
   '**/*.test.*', '**/*.spec.*',
+  '**/*.d.ts', '**/*.d.mts', '**/*.d.cts',
 ];
 
 export const CONFIG_NAME = '.looks-clean.json';
@@ -70,6 +71,27 @@ export const CONFIG_NAME = '.looks-clean.json';
 // Deliberately no library — this is a dozen lines, and every dependency in a
 // tool meant to survive `npm i -g` has a cost.
 const META = '.+^${}()|[]\\';
+/**
+ * @param {string} pattern
+ * @returns {boolean}
+ */
+function isDeclarationPattern(pattern) {
+  return /\*\.d\.(?:ts|mts|cts)$/i.test(pattern) || /\.d\.[cm]?ts$/i.test(pattern);
+}
+
+/**
+ * Test and other non-product skip rules. These stay case-insensitive on the
+ * path relative to the scan root, so `Test/` is treated like `test/` without
+ * letting an ancestor named `Test` hide the whole project.
+ *
+ * @param {string} pattern
+ * @returns {boolean}
+ */
+function isNonProductPattern(pattern) {
+  return /(?:^|\/)(?:tests?|spec|__tests__)(?:\/|$)/i.test(pattern) ||
+    /\*\.(?:test|spec)\./i.test(pattern);
+}
+
 /**
  * @param {string} pattern
  * @returns {RegExp}
@@ -92,7 +114,12 @@ function toRegExp(pattern) {
       out += c;
     }
   }
-  return new RegExp('^' + out + '$');
+  // Case-insensitive only for declaration files and non-product/test rules.
+  // Build/dist/out/vendor stay case-sensitive, and every pattern is matched
+  // against the path relative to the scan root so an ancestor named `Test`
+  // or `Build` cannot hide real source.
+  const flags = isDeclarationPattern(pattern) || isNonProductPattern(pattern) ? 'i' : '';
+  return new RegExp('^' + out + '$', flags);
 }
 
 /**
@@ -165,8 +192,15 @@ export function loadConfig(argv = [], root = process.cwd()) {
     else if (isRecord(m) && typeof m.id === 'string') mute.set(m.id, typeof m.reason === 'string' ? m.reason : '');
   }
 
+  const scanRoot = path.resolve(String(root || process.cwd()));
   /** @param {unknown} p */
-  const norm = p => String(p).replace(/\\/g, '/');
+  const norm = p => {
+    const raw = String(p);
+    const abs = path.isAbsolute(raw) ? raw : path.resolve(scanRoot, raw);
+    let s = path.relative(scanRoot, abs).replace(/\\/g, '/');
+    if (s.startsWith('./')) s = s.slice(2);
+    return s;
+  };
   /** @type {Map<string, string[] | null>} */
   const fileLinesCache = new Map();
 
@@ -220,8 +254,12 @@ export function loadConfig(argv = [], root = process.cwd()) {
       if (!absFile || !line) return null;
       let lines = fileLinesCache.get(absFile);
       if (lines === undefined) {
+        try {
+          let text = fs.readFileSync(absFile, 'utf8');
+          if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+          lines = text.split(/\r?\n/);
+        }
         // looks-clean: ok — an unreadable file yields no mute, so the finding is shown rather than hidden
-        try { lines = fs.readFileSync(absFile, 'utf8').split(/\r?\n/); }
         catch { lines = null; }
         fileLinesCache.set(absFile, lines);
       }
@@ -248,7 +286,7 @@ export function loadConfig(argv = [], root = process.cwd()) {
     muteReason(id) { return mute.get(id) || ''; },
     describe() {
       return t('exclusions', exclude.length) +
-        (this.file ? ' (config: ' + norm(this.file) + ')' : t('defaults')) +
+        (this.file ? ' (config: ' + String(this.file).replace(/\\/g, '/') + ')' : t('defaults')) +
         (mute.size ? t('mutes', mute.size) : '');
     },
   };

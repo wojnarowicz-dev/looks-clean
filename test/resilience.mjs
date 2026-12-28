@@ -37,7 +37,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extensionsShort } from '../src/languages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -573,5 +573,94 @@ if (wrongExit.length) {
     console.log('    ' + r.name + ' — returned ' + String(r.detail).replace('exit ', '')
       .split('   ')[0] + ', and a build reads that number and nothing else');
 }
-if (silent.length || crashed.length || wrongExit.length || propertyFailed || verdictFailed) process.exit(1);
+// A missing runtime dependency used to exit 1 with Node's stack trace. Exit 1
+// is the findings code, so a clone that skipped npm ci looked like a scan that
+// had found something. The contract is exit 2 and one line naming npm ci;
+// the stack is allowed only behind DEBUG=1 or --debug.
+let missingDepFailed = false;
+{
+  const pack = dir('missing-dep');
+  fs.mkdirSync(path.join(pack, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(pack, 'src'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'bin'), path.join(pack, 'bin'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'src'), path.join(pack, 'src'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(pack, 'package.json'));
+  if (fs.existsSync(path.join(ROOT, 'vendor')))
+    fs.cpSync(path.join(ROOT, 'vendor'), path.join(pack, 'vendor'), { recursive: true });
+  const sample = dir('missing-dep-src');
+  fs.writeFileSync(path.join(sample, 'a.js'), 'export const n = 1;\n');
+  const bare = spawnSync(process.execPath, [path.join(pack, 'bin', 'looks-clean.mjs'), 'scan', sample, '--lang', 'en'],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const bareOut = (bare.stdout || '') + (bare.stderr || '');
+  const expected = 'looks-clean: missing dependency "web-tree-sitter". Run "npm ci" first.';
+  const bareErr = String(bare.stderr || '').trim();
+  const bareOk = bare.status === 2 &&
+    bareErr === expected &&
+    !looksLikeACrash(bareOut) &&
+    /^[\x00-\x7F]*$/.test(bare.stderr || '');
+  console.log('  ' + (bareOk ? 'PASS  ' : 'FAIL  ') +
+    'missing web-tree-sitter exits 2 with a clean one-line message   ' +
+    'exit ' + bare.status + (bareOk ? '' : '   ' + bareOut.trim().split(/\n/)[0]));
+  if (!bareOk) missingDepFailed = true;
+
+  const jsonMiss = spawnSync(process.execPath,
+    [path.join(pack, 'bin', 'looks-clean.mjs'), 'scan', sample, '--lang', 'en', '--format', 'json'],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const jsonOk = jsonMiss.status === 2 && String(jsonMiss.stdout || '') === '' &&
+    String(jsonMiss.stderr || '').trim() === expected;
+  console.log('  ' + (jsonOk ? 'PASS  ' : 'FAIL  ') +
+    'missing dependency with --format json keeps stdout empty   exit ' + jsonMiss.status);
+  if (!jsonOk) missingDepFailed = true;
+
+  const sarifMiss = spawnSync(process.execPath,
+    [path.join(pack, 'bin', 'looks-clean.mjs'), 'scan', sample, '--lang', 'en', '--format', 'sarif'],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const sarifOk = sarifMiss.status === 2 && String(sarifMiss.stdout || '') === '' &&
+    String(sarifMiss.stderr || '').trim() === expected;
+  console.log('  ' + (sarifOk ? 'PASS  ' : 'FAIL  ') +
+    'missing dependency with --format sarif keeps stdout empty   exit ' + sarifMiss.status);
+  if (!sarifOk) missingDepFailed = true;
+
+  const debug = spawnSync(process.execPath, [path.join(pack, 'bin', 'looks-clean.mjs'), 'scan', sample, '--lang', 'en', '--debug'],
+    { encoding: 'utf8', maxBuffer: 1e9, env: { ...process.env, DEBUG: '1' } });
+  const debugOut = (debug.stdout || '') + (debug.stderr || '');
+  const debugOk = debug.status === 2 && debugOut.includes(expected) &&
+    /(?:^|\n)\s*at /.test(debugOut);
+  console.log('  ' + (debugOk ? 'PASS  ' : 'FAIL  ') +
+    'DEBUG/--debug prints the stack after the one-line refusal   exit ' + debug.status);
+  if (!debugOk) missingDepFailed = true;
+
+  const mcpPack = dir('missing-mcp');
+  fs.mkdirSync(path.join(mcpPack, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(mcpPack, 'src'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'bin'), path.join(mcpPack, 'bin'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'src'), path.join(mcpPack, 'src'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(mcpPack, 'package.json'));
+  fs.rmSync(path.join(mcpPack, 'src', 'mcp.mjs'));
+  const mcpMiss = spawnSync(process.execPath,
+    [path.join(mcpPack, 'bin', 'looks-clean.mjs'), 'mcp', '--lang', 'en'],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const mcpErr = String(mcpMiss.stderr || '');
+  const mcpOk = mcpMiss.status === 2 &&
+    /missing dependency/.test(mcpErr) &&
+    !/Unknown command/.test(mcpErr) &&
+    String(mcpMiss.stdout || '') === '';
+  console.log('  ' + (mcpOk ? 'PASS  ' : 'FAIL  ') +
+    'failed mcp startup exits 2 without falling through to help   exit ' + mcpMiss.status);
+  if (!mcpOk) missingDepFailed = true;
+
+  const halt = spawnSync(process.execPath, ['--input-type=module', '-e',
+    "import { installFatalHandlers } from " + JSON.stringify(pathToFileURL(path.join(ROOT, 'src', 'fatal.mjs')).href) + ";" +
+    "installFatalHandlers();" +
+    "setTimeout(() => process.exit(0), 40);" +
+    "throw new Error('boom');"],
+    { encoding: 'utf8', maxBuffer: 1e9 });
+  const haltOk = halt.status === 2;
+  console.log('  ' + (haltOk ? 'PASS  ' : 'FAIL  ') +
+    'uncaught exception handler exits 2 and does not continue   exit ' + halt.status +
+    (haltOk ? '' : '   ' + String(halt.stderr || '').trim().split(/\n/)[0]));
+  if (!haltOk) missingDepFailed = true;
+}
+
+if (silent.length || crashed.length || wrongExit.length || propertyFailed || verdictFailed || missingDepFailed) process.exit(1);
 if (skipped.length) process.exit(2);

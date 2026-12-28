@@ -14,7 +14,7 @@
  * @typedef {'ambiguous' | 'tagged' | 'other'} AnswerKind
  * @typedef {'catch' | 'promise-catch' | 'error-branch'} HandlerKind
  * @typedef {'failure' | 'normal'} ReturnPath
- * @typedef {'too-few-peers' | 'no-convention'} SkipCause
+ * @typedef {'too-few-peers' | 'no-convention' | 'not-minority'} SkipCause
  */
 
 /**
@@ -56,6 +56,7 @@
  * @property {(node: TsNode) => TsNode | null} conditionOf
  * @property {(node: TsNode | null | undefined) => boolean} isBlock
  * @property {(node: TsNode) => boolean} isCall
+ * @property {(node: TsNode) => boolean} [isTypeOnlyCall]
  * @property {(node: TsNode) => string} valueKey
  * @property {(node: TsNode) => TsNode | null} unwrapChild
  * @property {(fnNode: TsNode) => Set<string>} parameterNames
@@ -219,6 +220,7 @@
  * @property {number} statements
  * @property {boolean} empty
  * @property {boolean} [explicitFallback]
+ * @property {boolean} [cleanup]
  */
 
 /**

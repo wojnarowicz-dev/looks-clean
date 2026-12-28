@@ -44,7 +44,23 @@ export const needsPopulation = false;
 const leavesTrace = h =>
   h.effects.usesBinding || h.effects.logs || h.effects.rethrows ||
   h.effects.assignsErrorTarget || (h.answer && h.answer.kind === 'tagged') ||
-  h.effects.handlesFailure;
+  h.effects.handlesFailure || Boolean(h.effects.cleanup);
+
+// Node's existsSync contract is "false when the path cannot be read". The
+// shim is recognised only when BOTH are true: the function is existsSync
+// (including exports.existsSync / module.exports.existsSync), and the
+// guarded call is accessSync/statSync/lstatSync. A catch that returns
+// false anywhere else is still a swallowed failure.
+/** @param {HandlerSite} h */
+const isExistsSyncShim = h => {
+  if (h.kind !== 'catch' || !h.answer) return false;
+  const answeredFalse = h.answer.value === 'false' || h.answer.text === 'false';
+  if (!answeredFalse) return false;
+  const fn = String(h.fnName || '');
+  const op = String(h.opLabel || '');
+  return /(?:^|\.)existsSync$/i.test(fn) &&
+    /(?:^|\.)(?:accessSync|statSync|lstatSync)$/.test(op);
+};
 
 // An explicit fallback inside a catch block (returning a value, assigning the
 // same target written in try, or continuing an enclosing loop) is handled
@@ -63,7 +79,8 @@ export function run(ir, ctx) {
   // program's own arithmetic is a linter's business; a swallowed failure of the
   // network is this tool's.
   const candidates = ir.handlers.filter(h =>
-    (h.family !== null || h.effects.empty) && !isExplicitFallback(h));
+    (h.family !== null || h.effects.empty) && !isExplicitFallback(h) &&
+    !isExistsSyncShim(h));
 
   const { peersOf } = groupPeers(candidates, {
     // Grouped by family, the same way rules 2, 3 and 4 group. A file-wide

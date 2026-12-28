@@ -101,6 +101,53 @@ export const isBlock = node => !!node && node.type === 'statement_block';
 /** @param {TsNode} node */
 export const isCall = node => node.type === 'call_expression';
 
+// Type positions in the TypeScript grammar. A runtime `import("./x")` is a
+// call; the same spelling in `type Foo = import("./x").Foo` is also a
+// call_expression, which is why familyOf used to treat declaration files as
+// dynamic imports with no time limit.
+const TYPE_POSITION_TYPES = new Set([
+  'type_annotation', 'type_arguments', 'type_alias_declaration', 'type_query',
+  'type_parameter', 'type_parameters', 'generic_type', 'parenthesized_type',
+  'intersection_type', 'union_type', 'tuple_type', 'array_type', 'object_type',
+  'function_type', 'constructor_type', 'readonly_type', 'literal_type',
+  'predefined_type', 'nested_type_identifier', 'lookup_type', 'conditional_type',
+  'infer_type', 'template_literal_type', 'mapped_type_clause', 'index_signature',
+  'property_signature', 'method_signature', 'call_signature', 'construct_signature',
+  'function_signature', 'abstract_method_signature', 'interface_declaration',
+  'interface_body', 'ambient_declaration', 'implements_clause',
+  'extends_type_clause', 'type_predicate', 'type_predicate_annotation',
+  'asserts', 'optional_type', 'flow_maybe_type', 'existential_type',
+  'template_type', 'adding_type_annotation', 'opting_type_annotation',
+  'omitting_type_annotation', 'import_type',
+]);
+
+/**
+ * True when this call sits in a TypeScript type, not in a runtime expression.
+ * `await import("./x")` is a read. `type T = import("./x").T` is not.
+ *
+ * @param {TsNode} node
+ * @returns {boolean}
+ */
+export function isTypeOnlyCall(node) {
+  /** @type {TsNode | null} */
+  let child = node;
+  let parent = node.parent;
+  while (parent && child) {
+    const kind = parent.type;
+    if (TYPE_POSITION_TYPES.has(kind) || kind.startsWith('type_') || kind.endsWith('_type'))
+      return true;
+    if (kind === 'as_expression' || kind === 'satisfies_expression' || kind === 'type_assertion') {
+      const typeNode = parent.childForFieldName('type') ||
+        parent.namedChild(parent.namedChildCount - 1);
+      if (typeNode && child.startIndex >= typeNode.startIndex && child.endIndex <= typeNode.endIndex)
+        return true;
+    }
+    child = parent;
+    parent = parent.parent;
+  }
+  return false;
+}
+
 // ------------------------------------------------------------------- values
 //
 // The spellings of an ambiguous answer. What ambiguity MEANS is in values.mjs;

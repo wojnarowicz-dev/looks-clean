@@ -39,6 +39,12 @@ const TRACE_TAIL = /^(log|warn|error|info|debug|trace|logError|logWarn|report|re
 const TRACE_SETTER = /^set[A-Z]?\w*(Error|Err|Failed|Failure|Problem|Warning|Status|Message)/;
 const ERROR_NAME = /(^|_|\b)(err|error|exception|failure|failed)|((Err|Error|Exception|Failure)$)/i;
 
+// Cleanup after a failed operation is not a silent swallow. The list is
+// narrow on purpose: `close` / `abort` / `destroy` / `unlink` are the calls
+// that release a resource the try block opened. An excuse in a comment is
+// not on this list.
+const CLEANUP_TAIL = /^(?:close|abort|destroy|unlink|unlinkSync|closeSync)$/;
+
 /**
  * @param {TsNode} node
  * @param {number} off
@@ -439,7 +445,9 @@ export function analyse(tree, file, off = 0, syn) {
     const fn = enclosingFn();
 
     // ---- reads
-    if (syn.isCall(node)) {
+    if (syn.isCall(node) && !(syn.isTypeOnlyCall && syn.isTypeOnlyCall(node))) {
+      // Type-only `import("...")` is a call_expression in this grammar and
+      // used to join the dynamic-import population. It cannot hang.
       const callee = syn.calleeText(node);
       const fam = familyOf(callee, syn.chainHead(node), syn.name);
       if (fam) {
@@ -562,6 +570,7 @@ export function analyse(tree, file, off = 0, syn) {
     const e = {
       usesBinding: false, logs: false, rethrows: false,
       assignsErrorTarget: false, handlesFailure: false, statements: 0, empty: true,
+      cleanup: false,
     };
     if (!body) return e;
 
@@ -590,7 +599,34 @@ export function analyse(tree, file, off = 0, syn) {
     // counting it as empty would report every one of them under rule 1 — which
     // is rule 2's business, not rule 1's.
     if (e.statements === 0 && !syn.isBlock(body)) e.empty = false;
+    e.cleanup = isCleanupOnly(body);
     return e;
+  }
+
+  /**
+   * True when every statement in this handler is a cleanup call.
+   * Nested handlers and nested functions do not count: `handle.close()`
+   * inside an inner try is not the outer catch cleaning up.
+   *
+   * @param {TsNode} body
+   * @returns {boolean}
+   */
+  function isCleanupOnly(body) {
+    if (!syn.isBlock(body)) return false;
+    let sawCleanup = false;
+    for (let i = 0; i < body.namedChildCount; i++) {
+      const st = body.namedChild(i);
+      if (!st || st.type === 'comment') continue;
+      if (st.type === 'expression_statement') {
+        const expr = st.namedChild(0) || st.childForFieldName('expression');
+        if (expr && syn.isCall(expr)) {
+          const tail = (syn.calleeText(expr).split('.').pop() ?? '');
+          if (CLEANUP_TAIL.test(tail)) { sawCleanup = true; continue; }
+        }
+      }
+      return false;
+    }
+    return sawCleanup;
   }
 
   const LOOP_TYPES = new Set([

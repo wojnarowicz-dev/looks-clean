@@ -124,6 +124,10 @@ export const conditionOf = node => node.namedChild(0);
 /** @param {TsNode} node */
 export const isCall = node => node.type === 'method_invocation';
 
+/** Dart has no type-position import() calls. */
+/** @param {TsNode} _node */
+export const isTypeOnlyCall = (_node) => false;
+
 /**
  * @param {TsNode} node
  * @returns {TsNode[]}
