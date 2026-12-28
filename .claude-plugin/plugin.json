@@ -1,7 +1,7 @@
 {
   "name": "looks-clean",
   "version": "0.6.0",
-  "description": "Detect dead code, broken imports, and leftover AI stubs before commit.",
+  "description": "Finds the places where a failure looks exactly like an empty result.",
   "author": {
     "name": "Aleksander Wojnarowicz"
   },

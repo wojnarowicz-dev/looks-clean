@@ -45,7 +45,7 @@ if (plugin) {
   check('version matches package.json', plugin.version === pkg.version,
     'plugin ' + plugin.version + ', package ' + pkg.version);
   check('description is the Claude Code directory listing line',
-    plugin.description === 'Detect dead code, broken imports, and leftover AI stubs before commit.',
+    plugin.description === 'Finds the places where a failure looks exactly like an empty result.',
     plugin.description ? plugin.description.slice(0, 48) : 'missing');
   check('author.name is Aleksander Wojnarowicz',
     plugin.author && plugin.author.name === 'Aleksander Wojnarowicz',
