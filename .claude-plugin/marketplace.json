@@ -1,8 +1,9 @@
 {
   "name": "looks-clean",
   "owner": {
-    "name": "wojnarowicz-dev"
+    "name": "Aleksander Wojnarowicz"
   },
+  "description": "Claude Code plugin for looks-clean: scan a JavaScript, TypeScript, Java, or Dart tree for failures that look like empty results.",
   "plugins": [
     {
       "name": "looks-clean",

@@ -52,7 +52,8 @@
     "readme": "node test/readme.mjs",
     "packaged": "node test/packaged.mjs",
     "sarif": "node test/sarif.mjs",
-    "mcp": "node test/mcp.mjs"
+    "mcp": "node test/mcp.mjs",
+    "plugin": "node test/plugin.mjs"
   },
   "keywords": [
     "static-analysis",

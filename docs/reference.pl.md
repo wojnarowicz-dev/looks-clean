@@ -76,7 +76,7 @@ summary: actionable=7  explained=12  notApplicable=0  unreachable=0
 
 <!-- lc:claim name=rules value=4 -->
 <!-- lc:claim name=rulesNeedingPopulation value=3 -->
-<!-- lc:claim name=layers value=14 -->
+<!-- lc:claim name=layers value=15 -->
 <!-- lc:claim name=knownAnswers value=7 -->
 <!-- lc:claim name=knownAnswersInScope value=6 -->
 <!-- lc:claim name=families value=9 -->
