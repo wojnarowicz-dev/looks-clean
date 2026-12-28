@@ -5,6 +5,15 @@ notes that used to sit at the top of the README.
 
 ## Unreleased
 
+* **Marketplace and Claude Code plugin listing metadata.**
+  `action.yml` uses the unique name `looks-clean`, a description under 125
+  characters, and Feather branding `check-circle` / `green`. The composite
+  runtime stays `composite`. `.pre-commit-hooks.yaml` lets pre-commit run
+  `looks-clean scan . --fail-on-state`. The Claude Code plugin description is
+  the directory listing line, and `package.json` keywords cover the CLI,
+  GitHub Action, and plugin. The English README opens with the one-sentence
+  promise, one zero-config command, a real scan dump, and
+  `uses: wojnarowicz-dev/looks-clean@v0`.
 * **Optional `looks-clean init` writes a pinned GitHub Actions workflow.**
   `--dry-run` prints `.github/workflows/looks-clean.yml` and writes nothing.
   An existing file is kept unless `--force` is given. The command never runs

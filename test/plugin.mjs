@@ -44,7 +44,8 @@ if (plugin) {
   check('name is looks-clean', plugin.name === 'looks-clean', String(plugin.name));
   check('version matches package.json', plugin.version === pkg.version,
     'plugin ' + plugin.version + ', package ' + pkg.version);
-  check('description is non-empty', typeof plugin.description === 'string' && plugin.description.trim().length > 0,
+  check('description is the Claude Code directory listing line',
+    plugin.description === 'Detect dead code, broken imports, and leftover AI stubs before commit.',
     plugin.description ? plugin.description.slice(0, 48) : 'missing');
   check('author.name is Aleksander Wojnarowicz',
     plugin.author && plugin.author.name === 'Aleksander Wojnarowicz',
@@ -127,6 +128,37 @@ check('LICENSE is in the repository root', fs.existsSync(path.join(ROOT, 'LICENS
   const examples = [...readme.matchAll(/\bnpx looks-clean\b/g)];
   check('README.md shows at least 3 working examples',
     examples.length >= 3, examples.length + ' examples');
+  check('README.md shows the Marketplace Action pin',
+    readme.includes('uses: wojnarowicz-dev/looks-clean@v0'), '');
+}
+{
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  check('action.yml uses composite or node24',
+    /using:\s*['"]?(composite|node24)['"]?/.test(action) && !/using:\s*['"]?node20['"]?/.test(action),
+    (action.match(/using:\s*.+/) || ['missing'])[0]);
+  const name = (action.match(/^name:\s*['"]?([^'"\n]+)['"]?\s*$/m) || [])[1];
+  check('action.yml name is unique looks-clean', name === 'looks-clean', String(name || 'missing'));
+  const desc = (action.match(/^description:\s*['"]([^'"]+)['"]/m) || [])[1] || '';
+  check('action.yml description is at most 125 characters',
+    desc.length > 0 && desc.length <= 125, desc.length + ' chars');
+  check('action.yml branding is check-circle green',
+    /branding:\s*\n\s*icon:\s*['"]check-circle['"]\s*\n\s*color:\s*['"]green['"]/.test(action), '');
+}
+{
+  const hooksPath = path.join(ROOT, '.pre-commit-hooks.yaml');
+  check('.pre-commit-hooks.yaml exists', fs.existsSync(hooksPath), hooksPath);
+  if (fs.existsSync(hooksPath)) {
+    const hooks = fs.readFileSync(hooksPath, 'utf8');
+    check('.pre-commit-hooks.yaml names the looks-clean hook',
+      /id:\s*looks-clean/.test(hooks) && /entry:\s*looks-clean scan/.test(hooks), '');
+  }
+}
+{
+  const required = ['cli', 'static-analysis', 'code-quality', 'github-action', 'claude-code',
+    'developer-tools', 'mit', 'dead-code', 'linter', 'ai-code-review', 'ci'];
+  const missing = required.filter(k => !(pkg.keywords || []).includes(k));
+  check('package.json keywords include the Marketplace set', missing.length === 0,
+    missing.length ? 'missing: ' + missing.join(', ') : required.length + ' required');
 }
 {
   const attrs = fs.existsSync(path.join(ROOT, '.gitattributes'))

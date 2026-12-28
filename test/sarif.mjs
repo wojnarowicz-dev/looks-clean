@@ -1086,7 +1086,7 @@ function writeActionSample() {
   assert.match(action, new RegExp(upload.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(action, /# v4\.39\.7/);
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-  assert.match(readme, /uses:\s*wojnarowicz-dev\/looks-clean@main/);
+  assert.match(readme, /uses:\s*wojnarowicz-dev\/looks-clean@v0/);
   console.log('  PASS  workflow Actions are pinned to commit SHAs');
 }
 
