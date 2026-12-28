@@ -13,11 +13,10 @@ import { t } from './lang.mjs';
 import { extensionsSpaced, pagesSpaced } from './languages.mjs';
 
 /**
- * Nothing of the requested kind was found on disk.
- * @param count how many files were found
- * @param kind  what we were looking for, built by src/languages.mjs
- * @param root  the directory that was scanned
- * @returns null when something was found, otherwise a message
+ * @param {number} count
+ * @param {string} kind
+ * @param {string | undefined} root
+ * @returns {string | null}
  */
 export function noSourcesIn(count, kind, root) {
   if (count > 0) return null;
@@ -25,8 +24,10 @@ export function noSourcesIn(count, kind, root) {
 }
 
 /**
- * Files were read, but no rule had enough peers to compare against.
- * @param counts {sites, compared, peersNeeded}
+ * @param {number} sites
+ * @param {number} compared
+ * @param {number} peersNeeded
+ * @returns {string | null}
  */
 export function noPopulation(sites, compared, peersNeeded) {
   if (compared > 0) return null;
@@ -34,9 +35,9 @@ export function noPopulation(sites, compared, peersNeeded) {
 }
 
 /**
- * The per-rule verdict for one peer group: is this group big enough to speak?
- * Returned as a reason string rather than a boolean so the report can say WHY
- * a site was passed over instead of dropping it in silence.
+ * @param {number} peers
+ * @param {number} threshold
+ * @returns {string | null}
  */
 export function tooFewPeers(peers, threshold) {
   if (peers >= threshold) return null;

@@ -21,6 +21,12 @@
 import { t } from '../lang.mjs';
 import { groupPeers, layerLabel } from '../layer.mjs';
 
+/** @typedef {import('../types.mjs').HandlerSite} HandlerSite */
+/** @typedef {import('../types.mjs').IrProject} IrProject */
+/** @typedef {import('../types.mjs').RuleContext} RuleContext */
+/** @typedef {import('../types.mjs').Finding} Finding */
+/** @typedef {import('../types.mjs').SkippedSite} SkippedSite */
+
 export const id = 'default-on-error';
 export const needsPopulation = true;
 
@@ -48,12 +54,24 @@ export const needsPopulation = true;
 // Measured 2026-09-21: one of the six false alarms on a Flutter application
 // was this, and its near-twin four hundred lines away — a read whose value IS
 // the answer — is a real defect that must keep being reported.
+/**
+ * @param {HandlerSite} h
+ * @param {(h: HandlerSite) => boolean} command
+ */
 const distinguishes = (h, command) =>
   h.effects.rethrows || (h.answer && h.answer.kind !== 'ambiguous') || command(h);
 
+/**
+ * @param {HandlerSite} h
+ * @param {(h: HandlerSite) => boolean} command
+ */
 const collapses = (h, command) =>
   h.answer && h.answer.kind === 'ambiguous' && !command(h);
 
+/**
+ * @param {IrProject} ir
+ * @param {RuleContext} ctx
+ */
 export function run(ir, ctx) {
   const constant = new Map(ir.functions.map(f => [f.id, !!f.constantAnswers]));
   // BOTH HALVES ARE REQUIRED, and the first one alone was wrong. "Every return
@@ -61,6 +79,7 @@ export function run(ir, ctx) {
   // it removed four real findings: `if (!Files.isRegularFile(p)) return false;`
   // returns constants too, but the read's value reaches the answer through the
   // branch, so `false` really does mean both "no" and "could not tell".
+  /** @param {HandlerSite} h */
   const command = h =>
     h.opDiscarded === true && h.fn !== null && constant.get(h.fn) === true;
   // Only handlers over an external operation. The ambiguity between "none" and
@@ -76,7 +95,9 @@ export function run(ir, ctx) {
     hasConvention: members => members.some(h => distinguishes(h, command)),
   });
 
+  /** @type {Finding[]} */
   const findings = [];
+  /** @type {SkippedSite[]} */
   const skipped = [];
 
   for (const h of candidates) {
@@ -86,7 +107,7 @@ export function run(ir, ctx) {
     if (!peers || peers.tooFew) {
       skipped.push({
         rule: id, file: h.file, line: h.line,
-        label: t('r2Label', h.opLabel || h.fnName, h.answer.value),
+        label: t('r2Label', h.opLabel || h.fnName, h.answer?.value),
         cause: 'too-few-peers',
         reason: t('tooFewPeers', peers ? peers.members.length : 0, ctx.minpop),
       });
@@ -98,7 +119,7 @@ export function run(ir, ctx) {
     if (safe.length === 0) {
       skipped.push({
         rule: id, file: h.file, line: h.line,
-        label: t('r2Label', h.opLabel || h.fnName, h.answer.value),
+        label: t('r2Label', h.opLabel || h.fnName, h.answer?.value),
         cause: 'no-convention',
         reason: t('noConvention'),
       });
@@ -109,9 +130,9 @@ export function run(ir, ctx) {
     findings.push({
       rule: id,
       file: h.file,
-      line: h.answer.line || h.line,
-      anchor: where + '->' + h.answer.value,
-      label: t('r2Label', where, h.answer.value),
+      line: h.answer?.line || h.line,
+      anchor: where + '->' + h.answer?.value,
+      label: t('r2Label', where, h.answer?.value),
       meta: {
         unit: h.fnName + '@' + h.family,
         peers: peers.members.length,
@@ -121,12 +142,12 @@ export function run(ir, ctx) {
         layer: peers.name,
         layerKind: peers.kind,
         family: h.family,
-        value: h.answer.value,
+        value: h.answer?.value ?? null,
         handler: h.kind,
       },
       detail: {
         snippet: h.snippet,
-        value: h.answer.value,
+        value: h.answer?.value ?? null,
         layerText: layerLabel(peers, t),
         neighbours: safe.slice(0, 4).map(m => ({
           file: m.file, line: m.line,

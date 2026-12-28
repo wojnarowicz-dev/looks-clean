@@ -64,6 +64,35 @@
 // the reader cannot see is a comparison they cannot check.
 import path from 'node:path';
 
+/** @typedef {import('./types.mjs').LayerMode} LayerMode */
+
+/**
+ * @typedef {object} LayerSite
+ * @property {string} file
+ * @property {string} [_disc]
+ */
+
+/**
+ * @template {LayerSite} T
+ * @typedef {object} GroupOptions
+ * @property {(site: T) => string | null | undefined} keyOf
+ * @property {number} [minpop]
+ * @property {LayerMode | string} [mode]
+ * @property {((members: T[]) => boolean) | null} [hasConvention]
+ */
+
+/**
+ * @template T
+ * @typedef {object} PeerMatch
+ * @property {T[]} members
+ * @property {string} kind
+ * @property {string} name
+ * @property {string} disc
+ * @property {boolean} tooFew
+ * @property {boolean} noConvention
+ */
+
+/** @param {unknown} f */
 const dirOf = f => {
   const d = path.dirname(String(f)).replace(/\\/g, '/');
   return d === '.' ? '.' : d;
@@ -75,20 +104,24 @@ const dirOf = f => {
 const ROOT_KEY = String.fromCharCode(0) + 'root';
 
 /**
- * @param sites   the sites to group
- * @param keyOf   the family discriminator for a site; a site whose key is null
- *                has no comparable kind and is never grouped
- * @param minpop  the smallest group allowed to speak
- * @param mode    'file' | 'dir' | 'root' — the first rung of the ladder
- * @param hasConvention  given a rung's members, does anybody here do it the
- *                other way? A rung that answers no is climbed past, exactly as
- *                a rung too small to speak is. Omitted, only size is asked.
+ * @template {LayerSite} T
+ * @param {T[]} sites
+ * @param {GroupOptions<T>} options
  */
-export function groupPeers(sites, { keyOf, minpop = 3, mode = 'file', hasConvention = null } = {}) {
+export function groupPeers(sites, options) {
+  const { keyOf, minpop = 3, mode = 'file', hasConvention = null } = options;
+  /** @type {Map<string, T[]>} */
   const byFile = new Map();
+  /** @type {Map<string, T[]>} */
   const byDir = new Map();
+  /** @type {Map<string, T[]>} */
   const byRoot = new Map();
 
+  /**
+   * @param {Map<string, T[]>} map
+   * @param {string} k
+   * @param {T} s
+   */
   const add = (map, k, s) => {
     let a = map.get(k);
     if (!a) { a = []; map.set(k, a); }
@@ -118,6 +151,10 @@ export function groupPeers(sites, { keyOf, minpop = 3, mode = 'file', hasConvent
    * actually examined — with `noConvention` set. If not even that exists, the
    * widest available group comes back with `tooFew` set.
    */
+  /**
+   * @param {T} site
+   * @returns {PeerMatch<T> | null}
+   */
   function peersOf(site) {
     const disc = site._disc;
     if (disc === null || disc === undefined) return null;
@@ -128,6 +165,7 @@ export function groupPeers(sites, { keyOf, minpop = 3, mode = 'file', hasConvent
       { members: byRoot.get(ROOT_KEY + ' ' + disc) || [], kind: 'root', name: 'the scanned tree' },
     ].slice(FIRST, LAST + 1);
 
+    /** @type {{ members: T[], kind: string, name: string } | null} */
     let bigEnough = null;
     for (const r of rungs) {
       if (r.members.length < minpop) continue;
@@ -138,14 +176,19 @@ export function groupPeers(sites, { keyOf, minpop = 3, mode = 'file', hasConvent
 
     if (bigEnough) return { ...bigEnough, disc, tooFew: false, noConvention: true };
 
-    const widest = rungs.reduce((a, b) => (b.members.length > a.members.length ? b : a), rungs[0]);
+    const first = rungs[0] ?? { members: /** @type {T[]} */ ([]), kind: 'file', name: site.file };
+    const widest = rungs.reduce((a, b) => (b.members.length > a.members.length ? b : a), first);
     return { ...widest, disc, tooFew: true, noConvention: false };
   }
 
   return { peersOf, byFile, byDir, byRoot };
 }
 
-/** How a layer is named in the report: the rung, then what it covers. */
+/**
+ * @param {{ kind: string, name: string }} peers
+ * @param {(key: string, ...args: unknown[]) => string} t
+ * @returns {string}
+ */
 export function layerLabel(peers, t) {
   if (peers.kind === 'root') return t('layerRoot');
   return (peers.kind === 'dir' ? t('layerDir') : t('layerFile')) + ' ' + peers.name;

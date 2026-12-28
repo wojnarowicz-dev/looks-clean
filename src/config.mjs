@@ -21,6 +21,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './lang.mjs';
 import { valueOf } from './args.mjs';
+import { errorCode, errorMessage, hasErrorCode, isRecord, parseJson } from './errors.mjs';
+
+/** @typedef {import('./types.mjs').LoadedConfig} LoadedConfig */
+
+/**
+ * @typedef {object} RawConfig
+ * @property {unknown} [excludeDefaults]
+ * @property {unknown} [exclude]
+ * @property {unknown} [mute]
+ */
 
 // TEST CODE IS NOT A LAYER, AND THAT IS WHY IT IS EXCLUDED BY DEFAULT.
 //
@@ -60,10 +70,14 @@ export const CONFIG_NAME = '.looks-clean.json';
 // Deliberately no library — this is a dozen lines, and every dependency in a
 // tool meant to survive `npm i -g` has a cost.
 const META = '.+^${}()|[]\\';
+/**
+ * @param {string} pattern
+ * @returns {RegExp}
+ */
 function toRegExp(pattern) {
   let out = '';
   for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
+    const c = pattern[i] ?? '';
     if (c === '*') {
       if (pattern[i + 1] === '*') {
         i++;
@@ -81,8 +95,14 @@ function toRegExp(pattern) {
   return new RegExp('^' + out + '$');
 }
 
+/**
+ * @param {string[]} [argv]
+ * @param {string} [root]
+ * @returns {LoadedConfig}
+ */
 export function loadConfig(argv = [], root = process.cwd()) {
-  const explicit = valueOf(argv, 'config');
+  const explicitRaw = valueOf(argv, 'config');
+  const explicit = typeof explicitRaw === 'string' ? explicitRaw : null;
 
   // THIS CATCH USED TO SWALLOW, AND THE TOOL FOUND IT IN ITSELF.
   //
@@ -95,7 +115,9 @@ export function loadConfig(argv = [], root = process.cwd()) {
   //
   // Reported by `npm run self-check` as rule 1 against the neighbour fourteen
   // lines below, which does say something when a config will not parse.
+  /** @type {string | null} */
   let file = explicit;
+  /** @type {string[]} */
   const lookupProblems = [];
   if (!file) {
     for (const dir of [root, process.cwd()]) {
@@ -103,7 +125,7 @@ export function loadConfig(argv = [], root = process.cwd()) {
         const p = path.join(dir, CONFIG_NAME);
         if (fs.existsSync(p)) { file = p; break; }
       } catch (e) {
-        if (e.code !== 'ENOENT') lookupProblems.push(String(dir) + ' (' + (e.code || e.message) + ')');
+        if (!hasErrorCode(e, 'ENOENT')) lookupProblems.push(String(dir) + ' (' + errorCode(e) + ')');
       }
     }
   }
@@ -112,15 +134,17 @@ export function loadConfig(argv = [], root = process.cwd()) {
     console.error(t('configFallback'));
   }
 
+  /** @type {RawConfig} */
   let raw = {};
   if (file) {
     try {
-      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const parsed = parseJson(fs.readFileSync(file, 'utf8'));
+      raw = isRecord(parsed) ? parsed : {};
     } catch (e) {
       // SAID OUT LOUD. A config that cannot be parsed used to mean "no
       // exclusions", which changes every population in the run — and the only
       // trace was a different number of findings.
-      console.error(t('configUnreadable', file, e.message));
+      console.error(t('configUnreadable', file, errorMessage(e)));
       console.error(t('configFallback'));
       // looks-clean: ok — announced on the two lines above, and the run header then reads "(defaults)"
       raw = {};
@@ -129,16 +153,21 @@ export function loadConfig(argv = [], root = process.cwd()) {
   }
 
   const useDefaults = raw.excludeDefaults !== false;
-  const exclude = [...(useDefaults ? DEFAULT_EXCLUDE : []), ...(raw.exclude || [])];
+  const extraExclude = Array.isArray(raw.exclude) ? raw.exclude.filter(p => typeof p === 'string') : [];
+  const exclude = [...(useDefaults ? DEFAULT_EXCLUDE : []), ...extraExclude];
   const regexes = exclude.map(toRegExp);
 
+  /** @type {Map<string, string>} */
   const mute = new Map();
-  for (const m of raw.mute || []) {
+  const muteList = Array.isArray(raw.mute) ? raw.mute : [];
+  for (const m of muteList) {
     if (typeof m === 'string') mute.set(m, '');
-    else if (m && m.id) mute.set(m.id, m.reason || '');
+    else if (isRecord(m) && typeof m.id === 'string') mute.set(m.id, typeof m.reason === 'string' ? m.reason : '');
   }
 
+  /** @param {unknown} p */
   const norm = p => String(p).replace(/\\/g, '/');
+  /** @type {Map<string, string[] | null>} */
   const fileLinesCache = new Map();
 
   return {
@@ -146,6 +175,7 @@ export function loadConfig(argv = [], root = process.cwd()) {
     exclude,
     mute,
     /** whether to skip this path while READING */
+    /** @param {string} p */
     isExcluded(p) {
       const s = norm(p);
       return regexes.some(r => r.test(s));
@@ -159,13 +189,17 @@ export function loadConfig(argv = [], root = process.cwd()) {
      * src/collect.mjs, and the measurement in test/precision.json that made it
      * necessary.
      */
+    /** @param {string} p */
     excludedBy(p) {
       const s = norm(p);
       const i = regexes.findIndex(r => r.test(s));
-      return i < 0 ? null : exclude[i];
+      return i < 0 ? null : exclude[i] ?? null;
     },
-    /** whether a finding with this id is hidden IN THE REPORT (the population stays) */
-    isMuted(id) { return mute.has(id); },
+    /**
+     * @param {string | undefined} id
+     * @returns {boolean}
+     */
+    isMuted(id) { return typeof id === 'string' && mute.has(id); },
     /**
      * Muting with a COMMENT in the code: `// looks-clean: ok — reason`.
      *
@@ -176,6 +210,11 @@ export function loadConfig(argv = [], root = process.cwd()) {
      *
      * Both shapes are natural, so both are read — the finding's own line and
      * the line above it.
+     */
+    /**
+     * @param {string | null} absFile
+     * @param {number} line
+     * @returns {string | null}
      */
     mutedByComment(absFile, line) {
       if (!absFile || !line) return null;
@@ -205,6 +244,7 @@ export function loadConfig(argv = [], root = process.cwd()) {
       }
       return null;
     },
+    /** @param {string} id */
     muteReason(id) { return mute.get(id) || ''; },
     describe() {
       return t('exclusions', exclude.length) +

@@ -10,6 +10,7 @@ import { t } from './lang.mjs';
 import { firstPositional, hasFlag, isFlagToken } from './args.mjs';
 import { requireDirectory } from './input.mjs';
 import { LANGUAGES, PAGE_EXTENSIONS, languagesJoined } from './languages.mjs';
+import { errorCode, hasErrorCode } from './errors.mjs';
 
 export const WORKFLOW_REL = path.join('.github', 'workflows', 'looks-clean.yml');
 
@@ -66,10 +67,16 @@ export function workflowYaml() {
   ].join('\n');
 }
 
+/**
+ * @param {string[]} argv
+ * @returns {string[]}
+ */
 function unknownFlags(argv) {
+  /** @type {string[]} */
   const bad = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === undefined) continue;
     if (!isFlagToken(a) || a === '-q') {
       if (a === '-q') bad.push(a);
       continue;
@@ -88,11 +95,19 @@ function unknownFlags(argv) {
  * Read-only layout detection. Marker files at the root, then a bounded walk
  * for source extensions this build already reads. Nothing is written.
  */
+/**
+ * @param {string} root
+ */
 export function inspectLayout(root) {
+  /** @type {string[]} */
   const markers = [];
+  /** @type {Set<string>} */
   const languages = new Set();
 
-  for (const [file, lang] of MARKERS) {
+  for (const row of MARKERS) {
+    const file = row[0];
+    const lang = row[1];
+    if (!file || !lang) continue;
     const p = path.join(root, file);
     try {
       if (fs.statSync(p).isFile()) {
@@ -100,7 +115,7 @@ export function inspectLayout(root) {
         languages.add(lang);
       }
     } catch (e) {
-      if (e.code !== 'ENOENT') throw e;
+      if (!hasErrorCode(e, 'ENOENT')) throw e;
     }
   }
 
@@ -109,19 +124,21 @@ export function inspectLayout(root) {
     if (/^\s*flutter\s*:/m.test(fs.readFileSync(pub, 'utf8')))
       markers.push('flutter');
   } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
+    if (!hasErrorCode(e, 'ENOENT')) throw e;
   }
 
+  /** @type {string[]} */
   const stack = [root];
   let seen = 0;
   const CAP = 400;
   while (stack.length && seen < CAP) {
     const dir = stack.pop();
+    if (dir === undefined) break;
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (e) {
-      if (e.code === 'ENOENT' || e.code === 'EACCES' || e.code === 'EPERM') continue;
+      if (hasErrorCode(e, 'ENOENT') || hasErrorCode(e, 'EACCES') || hasErrorCode(e, 'EPERM')) continue;
       throw e;
     }
     for (const e of entries) {
@@ -142,12 +159,19 @@ export function inspectLayout(root) {
   return { markers, languages: [...languages] };
 }
 
+/**
+ * @param {string} dest
+ * @param {string} yaml
+ */
 function writeWorkflow(dest, yaml) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, yaml, { encoding: 'utf8' });
 }
 
 /** Run `init`. Exits the process: 0 on success, 2 when the command cannot proceed. */
+/**
+ * @param {string[]} argv
+ */
 export function runInit(argv) {
   const unknown = unknownFlags(argv);
   if (unknown.length) {
@@ -185,7 +209,7 @@ export function runInit(argv) {
   try {
     writeWorkflow(dest, yaml);
   } catch (e) {
-    console.error(t('initWriteFailed', dest, e.code || e.message));
+    console.error(t('initWriteFailed', dest, errorCode(e)));
     process.exit(2);
   }
 

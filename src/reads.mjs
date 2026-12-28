@@ -36,6 +36,7 @@
 const SUPABASE_CHAIN = new Set(['from', 'rpc', 'storage', 'auth', 'functions', 'realtime', 'channel']);
 const SUPABASE_TAIL = /^(select|insert|update|upsert|delete|rpc|download|upload|remove|list|signIn\w*|signUp|signOut|getUser|getSession|refreshSession|invoke)$/;
 
+/** @type {Array<[string, RegExp]>} */
 const JS_FAMILIES = [
   ['net', /^(fetch|axios|got|ky|superagent|request)$|^(axios|got|ky|http|https)\.(get|post|put|patch|delete|head|request)$|\.(fetch)$|XMLHttpRequest/],
   // `.find(` and `.filter(` are NOT here, and that is a correction rather than
@@ -79,6 +80,7 @@ const JS_FAMILIES = [
 // test. The cost is stated rather than hidden: handlers standing over a
 // project's own IO wrapper have no family, so they join no population and are
 // neither reported nor counted as well-behaved neighbours.
+/** @type {Array<[string, RegExp]>} */
 const JAVA_FAMILIES = [
   ['net', /^(HttpClient|HttpRequest)\.|\.(send|sendAsync|openConnection|openStream)$/],
   ['proc', /\.waitFor$|^Runtime\.getRuntime\.exec$/],
@@ -114,6 +116,7 @@ const JAVA_FAMILIES = [
 // operations than report a `_getBox.delete` as one — a false read costs a
 // reader their trust in the whole report, and a missed one costs a finding.
 // They are reached anyway wherever the chain says `File(...)` or `Directory`.
+/** @type {Array<[string, RegExp]>} */
 const DART_FAMILIES = [
   ['storage', /^SharedPreferences\.|\.(getString|setString|getBool|setBool|getInt|setInt|getDouble|setDouble|getStringList|setStringList)$/],
 
@@ -139,6 +142,7 @@ const DART_FAMILIES = [
   ['assets', /^(rootBundle|assetBundle|_assetBundle|bundle)\.(loadString|load|loadStructuredData|loadBuffer)$|^DefaultAssetBundle\.of\.(loadString|load)$/],
 ];
 
+/** @type {Record<string, Array<[string, RegExp]>>} */
 const FAMILIES = { js: JS_FAMILIES, java: JAVA_FAMILIES, dart: DART_FAMILIES };
 
 /**
@@ -165,6 +169,12 @@ const FAMILIES = { js: JS_FAMILIES, java: JAVA_FAMILIES, dart: DART_FAMILIES };
  * not one; `list.remove(i)` ends on an operation without passing through
  * anything, so neither is it.
  */
+/**
+ * @param {unknown} calleeText
+ * @param {unknown} chainHead
+ * @param {string} lang
+ * @returns {string | null}
+ */
 export function familyOf(calleeText, chainHead, lang) {
   const table = FAMILIES[lang];
   // NO DEFAULT LANGUAGE. A table picked by fallback would read one language's
@@ -180,7 +190,7 @@ export function familyOf(calleeText, chainHead, lang) {
   // Java has no client of its own so it is left out rather than guessed at.
   if (lang === 'js' || lang === 'dart') {
     const segments = callee.split('.');
-    const tail = segments[segments.length - 1];
+    const tail = segments[segments.length - 1] ?? '';
     if (SUPABASE_TAIL.test(tail) &&
       (segments.some(s => SUPABASE_CHAIN.has(s)) || /supabase/i.test(String(chainHead || ''))))
       return 'supabase';
@@ -213,6 +223,7 @@ export function familyOf(calleeText, chainHead, lang) {
  * JavaScript writes `setReadTimeout(`, nothing in Java writes `AbortSignal` —
  * and `.timeout(` happens to be the right answer in both.
  */
+/** @type {Array<[string, RegExp]>} */
 const TIMEOUT_MARKERS = [
   ['AbortSignal.timeout', /AbortSignal\.timeout\s*\(/],
   ['signal', /\bsignal\s*[:,)]|\bsignal\s*\}/],
@@ -231,14 +242,16 @@ const TIMEOUT_MARKERS = [
 ];
 
 /**
- * @returns the name of the marker found, or null.
- * The NAME is returned rather than a boolean because the report tells the
- * reader what the neighbours already use — "give it the same limit the
- * neighbours use: AbortSignal.timeout" is actionable; "add a timeout" is not.
+ * @param {unknown} statementText
+ * @returns {string | null}
  */
 export function timeoutMarker(statementText) {
   const s = String(statementText || '').replace(/\s+/g, ' ');
-  for (const [name, re] of TIMEOUT_MARKERS) if (re.test(s)) return name;
+  for (const entry of TIMEOUT_MARKERS) {
+    const name = entry[0];
+    const re = entry[1];
+    if (typeof name === 'string' && re instanceof RegExp && re.test(s)) return name;
+  }
   return null;
 }
 

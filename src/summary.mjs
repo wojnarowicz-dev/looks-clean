@@ -23,12 +23,17 @@
 // NOTHING NEW IS COUNTED HERE. Every number already existed in the run; they
 // were simply never gathered into a shape a machine could read.
 
+/** @typedef {import('./types.mjs').ScanResult} ScanResult */
+/** @typedef {import('./types.mjs').ScanSummary} ScanSummary */
+/** @typedef {import('./types.mjs').ScanCounts} ScanCounts */
+
 /**
- * @param snap a finished snapshot, AFTER mutes have been applied — a muted
- *             finding is explained, not actionable, and the two counts differ.
+ * @param {ScanResult} snap
+ * @returns {ScanSummary}
  */
 export function summaryOf(snap) {
   const c = snap.counts || {};
+  /** @param {keyof ScanCounts} k */
   const n = k => (typeof c[k] === 'number' ? c[k] : 0);
 
   // NOTHING READ AT ALL IS UNREACHABLE, and this is the case the field was
@@ -83,6 +88,11 @@ export function summaryOf(snap) {
  * A run that DID produce findings looked at something and its answer stands;
  * the part it could not read is still counted in the field, where a build that
  * cares can test summary.unreachable on purpose rather than by accident.
+ */
+/**
+ * @param {ScanSummary} summary
+ * @param {{ newActionable: number, failOnState?: boolean }} opts
+ * @returns {0 | 1 | 2}
  */
 export function exitCodeFor(summary, { newActionable, failOnState = false }) {
   if (summary.unreachable > 0 && summary.actionable === 0) return 2;

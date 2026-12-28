@@ -18,6 +18,10 @@
 // list of blessed library names: what matters is that the outcome is in the
 // value, not which helper put it there.
 //
+/** @typedef {import('./types.mjs').TsNode} TsNode */
+/** @typedef {import('./types.mjs').Syntax} Syntax */
+/** @typedef {import('./types.mjs').ClassifyResult} ClassifyResult */
+
 // THE MEANING IS HERE; THE SPELLING IS IN src/syntax/.
 //
 // `[]` and `new ArrayList<>()` are the same answer to a caller and are written
@@ -43,6 +47,10 @@ const OUTCOME_KEYS = new Set([
 const OUTCOME_CALLS = /^(Err|Ok|Err\w*|Result\.\w+|Either\.\w+|Left|Right|failure|Failure|success|Success|error|Error)$/;
 
 /** Strips whitespace so `[ ]` and `[]` compare equal, and drops comments. */
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 export function normaliseText(s) {
   return String(s)
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -56,6 +64,11 @@ export function normaliseText(s) {
  * Without this, a TypeScript file answering `[] as Note[]` on one path and `[]`
  * on the other reads as two different answers, and rule 4 misses the collision
  * that a reader would spot at a glance.
+ */
+/**
+ * @param {TsNode | null | undefined} node
+ * @param {Syntax} syn
+ * @returns {TsNode | null | undefined}
  */
 export function unwrap(node, syn) {
   let n = node;
@@ -77,14 +90,14 @@ export function unwrap(node, syn) {
 }
 
 /**
- * Classifies one returned/assigned expression.
- * @param node the expression, or null for a bare `return;`
- * @param syn  the node vocabulary of the file's language, from src/syntax/
- * @returns {{ kind: 'ambiguous'|'tagged'|'other', value: string|null }}
+ * @param {TsNode | null | undefined} node
+ * @param {Syntax} syn
+ * @returns {ClassifyResult}
  */
 export function classify(node, syn) {
   if (!node) return { kind: 'ambiguous', value: 'undefined' };   // bare `return;`
   const n = unwrap(node, syn);
+  if (!n) return { kind: 'other', value: null };
   const text = syn.valueKey(n);
 
   const literal = syn.AMBIGUOUS_LITERALS.get(text);
@@ -94,9 +107,11 @@ export function classify(node, syn) {
   // object literal was caught above and is ambiguous, which is the right answer:
   // `{}` promises a shape and delivers none of it.
   if (syn.OBJECT_LITERAL_TYPE && n.type === syn.OBJECT_LITERAL_TYPE) {
+    /** @type {string[]} */
     const keys = [];
     for (let i = 0; i < n.namedChildCount; i++) {
       const p = n.namedChild(i);
+      if (!p) continue;
       const k = p.childForFieldName ? p.childForFieldName('key') : null;
       const name = k ? k.text.replace(/['"`]/g, '')
         : (p.type === 'shorthand_property_identifier' ? p.text : null);
@@ -114,7 +129,7 @@ export function classify(node, syn) {
     // that names the outcome is the last one, not the whole callee.
     // JavaScript does NOT get this: there `logger.error(...)` would read as a
     // tagged answer, and a well-behaved handler would stop counting as one.
-    if (syn.OUTCOME_TAIL && OUTCOME_CALLS.test(callee.split('.').pop()))
+    if (syn.OUTCOME_TAIL && OUTCOME_CALLS.test(callee.split('.').pop() ?? ''))
       return { kind: 'tagged', value: null };
   }
 
@@ -126,6 +141,11 @@ export function classify(node, syn) {
 }
 
 /** Convenience: is this expression one of the ambiguous answers? */
+/**
+ * @param {TsNode | null | undefined} node
+ * @param {Syntax} syn
+ * @returns {boolean}
+ */
 export function isAmbiguous(node, syn) {
   return classify(node, syn).kind === 'ambiguous';
 }

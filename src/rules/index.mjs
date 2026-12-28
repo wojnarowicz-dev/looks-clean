@@ -13,6 +13,18 @@ import * as defaultOnError from './default-on-error.mjs';
 import * as noTimeout from './no-timeout.mjs';
 import * as sameAnswer from './same-answer.mjs';
 
+/** @typedef {import('../types.mjs').IrProject} IrProject */
+/** @typedef {import('../types.mjs').RuleContext} RuleContext */
+/** @typedef {import('../types.mjs').RuleResult} RuleResult */
+
+/**
+ * @typedef {object} RuleModule
+ * @property {string} id
+ * @property {boolean} needsPopulation
+ * @property {(ir: IrProject, ctx: RuleContext) => RuleResult} run
+ */
+
+/** @type {RuleModule[]} */
 export const RULES = [swallowed, defaultOnError, noTimeout, sameAnswer];
 export const RULE_IDS = RULES.map(r => r.id);
 export const NEEDS_POPULATION = Object.fromEntries(RULES.map(r => [r.id, r.needsPopulation]));

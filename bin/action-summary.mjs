@@ -8,23 +8,29 @@ import {
   scanCouldNotLook,
   writeStepSummary,
 } from '../src/github.mjs';
+import { errorMessage, isRecord, parseJson } from '../src/errors.mjs';
+
+/** @typedef {import('../src/types.mjs').SarifDocument} SarifDocument */
 
 const args = process.argv.slice(2);
 const annotationsOnly = args.includes('--annotations');
 const summaryOnly = args.includes('--summary-only') || args.includes('--quiet-stdout');
 const rest = args.filter((arg) => arg !== '--annotations' && arg !== '--summary-only' && arg !== '--quiet-stdout');
+/** @type {number | undefined} */
 let exitCode;
 const exitFlag = rest.indexOf('--exit-code');
 if (exitFlag >= 0) {
   exitCode = Number(rest[exitFlag + 1]);
   rest.splice(exitFlag, 2);
 }
+/** @type {string | undefined} */
 let fallbackJson;
 const jsonFlag = rest.indexOf('--fallback-json');
 if (jsonFlag >= 0) {
   fallbackJson = rest[jsonFlag + 1];
   rest.splice(jsonFlag, 2);
 }
+/** @type {string | undefined} */
 let fallbackGithub;
 const githubFlag = rest.indexOf('--fallback-github');
 if (githubFlag >= 0) {
@@ -33,11 +39,13 @@ if (githubFlag >= 0) {
 }
 const file = rest[0];
 
+/** @param {number} code */
 function finish(code) {
   // Set the code and let stdout drain. An immediate exit can truncate a pipe.
   process.exitCode = code;
 }
 
+/** @param {unknown} value */
 function unescapeWorkflow(value) {
   return String(value ?? '')
     .replace(/%0A/g, '\n')
@@ -47,38 +55,57 @@ function unescapeWorkflow(value) {
     .replace(/%25/g, '%');
 }
 
+/**
+ * @param {unknown} ruleId
+ * @param {unknown} filePath
+ * @param {unknown} line
+ * @param {unknown} level
+ * @param {unknown} message
+ */
 function resultOf(ruleId, filePath, line, level, message) {
   return {
-    ruleId: ruleId || 'looks-clean/finding',
+    ruleId: String(ruleId || 'looks-clean/finding'),
     level: level === 'error' ? 'error' : 'warning',
-    message: { text: message || ruleId || '' },
+    message: { text: String(message || ruleId || '') },
     locations: [{
       physicalLocation: {
-        artifactLocation: { uri: filePath || '' },
+        artifactLocation: { uri: String(filePath || '') },
         region: { startLine: Math.max(1, Number(line) || 1) },
       },
     }],
   };
 }
 
+/**
+ * @param {string} jsonPath
+ * @returns {SarifDocument}
+ */
 function docFromJsonFile(jsonPath) {
-  const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-  const findings = Array.isArray(data.findings) ? data.findings : [];
+  const data = parseJson(fs.readFileSync(jsonPath, 'utf8'));
+  const findings = isRecord(data) && Array.isArray(data.findings) ? data.findings : [];
   return {
     runs: [{
-      results: findings.map((finding) => resultOf(
-        finding.ruleId || (finding.rule ? 'looks-clean/' + finding.rule : ''),
-        finding.file,
-        finding.line,
-        finding.level,
-        finding.label || finding.message || finding.rule,
-      )),
+      results: findings.map((finding) => {
+        const rec = isRecord(finding) ? finding : {};
+        return resultOf(
+          rec.ruleId || (rec.rule ? 'looks-clean/' + rec.rule : ''),
+          rec.file,
+          rec.line,
+          rec.level,
+          rec.label || rec.message || rec.rule,
+        );
+      }),
     }],
   };
 }
 
+/**
+ * @param {string} githubPath
+ * @returns {SarifDocument}
+ */
 function docFromGithubFile(githubPath) {
   const text = fs.readFileSync(githubPath, 'utf8');
+  /** @type {ReturnType<typeof resultOf>[]} */
   const results = [];
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(/^::(warning|error) file=([^,]*),line=(\d+),title=([^:]*)::(.*)$/);
@@ -94,6 +121,7 @@ function docFromGithubFile(githubPath) {
   return { runs: [{ results }] };
 }
 
+/** @returns {SarifDocument | null} */
 function loadFallbackDoc() {
   if (fallbackJson) {
     try {
@@ -125,6 +153,7 @@ function emitCouldNotLook() {
   finish(2);
 }
 
+/** @param {SarifDocument} doc */
 function emitDoc(doc) {
   const failed = scanCouldNotLook(doc, exitCode);
   if (annotationsOnly) {
@@ -149,11 +178,13 @@ if (!file) {
     }
   }
 } else {
-  let doc;
+  /** @type {SarifDocument | null} */
+  let doc = null;
   try {
-    doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!doc.runs || !doc.runs[0] || !Array.isArray(doc.runs[0].results))
+    const parsed = parseJson(fs.readFileSync(file, 'utf8'));
+    if (!isRecord(parsed) || !Array.isArray(parsed.runs) || !isRecord(parsed.runs[0]) || !Array.isArray(parsed.runs[0].results))
       throw new Error('SARIF results missing');
+    doc = /** @type {SarifDocument} */ (parsed);
   } catch (err) {
     const fallback = loadFallbackDoc();
     if (fallback) {
@@ -161,7 +192,7 @@ if (!file) {
       doc = null;
     } else if (Number(exitCode) === 2) emitCouldNotLook();
     else {
-      console.error(t('actionSummaryUnreadable', file, err && err.message ? err.message : String(err)));
+      console.error(t('actionSummaryUnreadable', file, errorMessage(err)));
       finish(2);
     }
     doc = null;

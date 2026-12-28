@@ -54,14 +54,18 @@ export const pagesSpaced = () => PAGE_EXTENSIONS.map(e => '.' + e).join(' ');
 
 /** `.js/.ts/.java/.dart/.html` — one extension per language, plus pages. */
 export const extensionsShort = () =>
-  [...LANGUAGES.map(l => '.' + l.extensions[0]), '.' + PAGE_EXTENSIONS[0]].join('/');
+  [...LANGUAGES.map(l => '.' + (l.extensions[0] ?? '')), '.' + (PAGE_EXTENSIONS[0] ?? '')].join('/');
 
 /**
  * `JavaScript, TypeScript, Java or Dart`. The conjunction is a parameter
  * because the two pages of this tool do not share one.
  */
+/**
+ * @param {string} [conjunction]
+ * @returns {string}
+ */
 export const languagesJoined = (conjunction = 'or') => {
   const names = LANGUAGES.map(l => l.name);
   if (names.length < 2) return names.join('');
-  return names.slice(0, -1).join(', ') + ' ' + conjunction + ' ' + names[names.length - 1];
+  return names.slice(0, -1).join(', ') + ' ' + conjunction + ' ' + (names[names.length - 1] ?? '');
 };
