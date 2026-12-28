@@ -8,7 +8,7 @@
     {
       "name": "looks-clean",
       "source": "./",
-      "description": "Detect dead code, broken imports, and leftover AI stubs before commit."
+      "description": "Finds the places where a failure looks exactly like an empty result."
     }
   ]
 }
