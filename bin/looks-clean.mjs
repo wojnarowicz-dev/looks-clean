@@ -16,6 +16,12 @@ const SRC = path.join(HERE, '..', 'src');
 const mod = f => new URL('file://' + path.join(SRC, f).replace(/\\/g, '/')).href;
 
 const COMMANDS = {
+  init: {
+    module: null,
+    arg: '[dir]',
+    descKey: 'cmdInit',
+    options: '--dry-run  --force',
+  },
   scan: {
     module: 'scan.mjs',
     // A PLACEHOLDER THAT NAMES LANGUAGES GOES STALE THE DAY ONE IS ADDED, and
@@ -59,6 +65,11 @@ if (!COMMANDS[cmd]) {
 }
 
 if (cmd === 'rules') rulesScreen(RULE_IDS, NEEDS_POPULATION);
+
+if (cmd === 'init') {
+  const { runInit } = await import(mod('init.mjs'));
+  runInit(rest);
+}
 
 if (rest.length === 0) {
   console.error(t('inputMissingArg', cmd + ' ' + COMMANDS[cmd].arg));
