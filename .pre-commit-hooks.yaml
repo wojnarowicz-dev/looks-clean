@@ -1,0 +1,7 @@
+- id: looks-clean
+  name: looks-clean
+  description: Find failures that look like empty results
+  entry: looks-clean scan . --fail-on-state
+  language: node
+  pass_filenames: false
+  always_run: true

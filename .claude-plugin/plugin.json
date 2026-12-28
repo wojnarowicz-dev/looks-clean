@@ -1,7 +1,7 @@
 {
   "name": "looks-clean",
   "version": "0.6.0",
-  "description": "Finds places where a failure looks like an empty result, by comparing each site with its neighbours.",
+  "description": "Detect dead code, broken imports, and leftover AI stubs before commit.",
   "author": {
     "name": "Aleksander Wojnarowicz"
   },

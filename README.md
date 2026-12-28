@@ -18,7 +18,56 @@
 
 `looks-clean` reports sites where a failure looks exactly like an empty result.
 It reads a JavaScript, TypeScript, Java, or Dart project and compares each site
-with its neighbours.
+with its neighbours. One command, no config file, and a non-zero exit when a
+handler hides a failure behind the same value a healthy empty read would return.
+
+```bash
+npx looks-clean scan .
+```
+
+<!-- lc:clone-only reason="examples/project ships with the repository, not with the package" -->
+
+A real run over `examples/project` prints 7 findings and exits `1`:
+
+```
+looks-clean — failure that is indistinguishable from an empty result
+root=examples/project
+read: 4 files, 50 functions, 15 error handlers, 19 external reads
+rules: swallowed, default-on-error, no-timeout, same-answer   layer: file   minpop: 3
+settings: exclusions=21 (config: .looks-clean.json)
+findings: 7
+per rule: swallowed=2  default-on-error=3  no-timeout=1  same-answer=1
+layers where every peer does it the same way, so nothing was reported: 12   (--verbose lists them)
+
+## [1] default-on-error   api.js:44
+
+     sb.rpc answers [] on failure, and [] also means "no data"
+
+WHERE YOU DIFFER FROM YOUR OWN CODE
+     3 of 4 error handlers on supabase in this file api.js carry the outcome alongside the
+     value. This one does not:
+       api.js:13   sb.rpc — answers with the outcome attached
+       api.js:22   sb.rpc — answers with the outcome attached
+       api.js:31   sb.rpc — answers with the outcome attached
+
+WHY IT MATTERS
+     [] is exactly what a healthy read returns when there is genuinely nothing
+     there. The caller receives the same value either way, so "could not check"
+     arrives dressed as "checked, and there is none".
+
+FIX
+     Say which of the two it is, the way the neighbours above already do.
+     Not a defect? Write `// looks-clean: ok — reason` on that line, or above it.
+
+... and 5 more findings (--top raises the limit)
+
+summary: actionable=7  explained=12  notApplicable=0  unreachable=0
+```
+
+```yaml
+- uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+- uses: wojnarowicz-dev/looks-clean@v0
+```
 
 A handler that is not empty still hides the failure. ESLint `no-empty` stays
 silent, because the block is not empty:
@@ -63,45 +112,6 @@ No telemetry — runs locally and offline.
 `test/fixtures/project` directly exits `2` because test directories are
 excluded by default.
 
-<!-- lc:clone-only reason="examples/project ships with the repository, not with the package" -->
-
-A real run over `examples/project` prints 7 findings and exits `1`:
-
-```
-looks-clean — failure that is indistinguishable from an empty result
-root=examples/project
-read: 4 files, 50 functions, 15 error handlers, 19 external reads
-rules: swallowed, default-on-error, no-timeout, same-answer   layer: file   minpop: 3
-settings: exclusions=21 (config: .looks-clean.json)
-findings: 7
-per rule: swallowed=2  default-on-error=3  no-timeout=1  same-answer=1
-layers where every peer does it the same way, so nothing was reported: 12   (--verbose lists them)
-
-## [1] default-on-error   api.js:44
-
-     sb.rpc answers [] on failure, and [] also means "no data"
-
-WHERE YOU DIFFER FROM YOUR OWN CODE
-     3 of 4 error handlers on supabase in this file api.js carry the outcome alongside the
-     value. This one does not:
-       api.js:13   sb.rpc — answers with the outcome attached
-       api.js:22   sb.rpc — answers with the outcome attached
-       api.js:31   sb.rpc — answers with the outcome attached
-
-WHY IT MATTERS
-     [] is exactly what a healthy read returns when there is genuinely nothing
-     there. The caller receives the same value either way, so "could not check"
-     arrives dressed as "checked, and there is none".
-
-FIX
-     Say which of the two it is, the way the neighbours above already do.
-     Not a defect? Write `// looks-clean: ok — reason` on that line, or above it.
-
-... and 5 more findings (--top raises the limit)
-
-summary: actionable=7  explained=12  notApplicable=0  unreachable=0
-```
-
 ## GitHub Action
 
 Copy this into `.github/workflows/looks-clean.yml`, or run `looks-clean init`
@@ -123,7 +133,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: wojnarowicz-dev/looks-clean@main
+      - uses: wojnarowicz-dev/looks-clean@v0
 ```
 
 SARIF upload and the command-line workflow stay in [docs/reference.md](docs/reference.md).
